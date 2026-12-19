@@ -1,4 +1,10 @@
 import { Vector3, MathUtils } from "./vendor/three.js";
+
+const JUMP_BUFFER = 0.105;
+const CHAIN_WINDOW = 0.09;
+const HOP_GAIN = 1.8;
+const MAX_SPEED = 19;
+
 export class Player {
   constructor(solids) {
     this.solids = solids;
@@ -9,6 +15,11 @@ export class Player {
     this.ground = true;
     this.height = 1.78;
     this.wish = new Vector3();
+    this.speed = 0;
+    this.hops = 0;
+    this.jumpBuffer = 0;
+    this.jumpHeld = false;
+    this.timeOnGround = 0;
     this.step = 0;
     this.impact = 0;
   }
@@ -40,37 +51,71 @@ export class Player {
     );
     const magnitude = Math.min(1, dir.length());
     dir.normalize();
-    if (this.ground && input.jump) {
+    // Buffer taps, but don't schedule an extra hop when a held key is released.
+    this.jumpBuffer =
+      input.jump && !this.jumpHeld
+        ? JUMP_BUFFER
+        : Math.max(0, this.jumpBuffer - dt);
+    this.jumpHeld = input.jump;
+    if (this.ground) {
+      this.timeOnGround += dt;
+      if (this.timeOnGround > CHAIN_WINDOW) this.hops = 0;
+    }
+    if (
+      this.ground &&
+      (input.jump || this.jumpBuffer > 0) &&
+      !this.blocked(p.x, p.y + 0.12, p.z, this.height)
+    ) {
+      this.jumpBuffer = 0;
+      this.hops =
+        !input.duck && !input.walk && (magnitude > 0.1 || this.speed > 1)
+          ? this.hops + 1
+          : 0;
       v.y = 7.35;
       this.ground = false;
     }
+    const pace = input.duck ? 2.8 : input.walk ? 3.2 : input.run ? 10.5 : 7.5;
+    const speed = Math.hypot(v.x, v.z);
     if (this.ground) {
-      const speed = Math.hypot(v.x, v.z);
       const k = speed
         ? Math.max(0, 1 - (Math.max(2.5, speed) * 6.6 * dt) / speed)
         : 0;
       v.x *= k;
       v.z *= k;
+      const target = pace * magnitude;
+      const a = MathUtils.clamp(target - v.dot(dir), 0, 12 * target * dt);
+      v.addScaledVector(dir, a);
+    } else if (magnitude) {
+      const projection = v.dot(dir);
+      // Turn into a forward strafe without losing momentum or snapping backwards.
+      if (projection > 0) {
+        const steer =
+          ((1 - Math.exp(-5 * dt * magnitude)) * projection) / speed;
+        v.x += (dir.x * speed - v.x) * steer;
+        v.z += (dir.z * speed - v.z) * steer;
+        const scale = speed / Math.hypot(v.x, v.z);
+        v.x *= scale;
+        v.z *= scale;
+      }
+      // A sideways strafe adds only its missing component. Chained jumps can
+      // also build speed in a straight line, including with an analog stick.
+      const strafe = 3.2 * magnitude - v.dot(dir);
+      const boost =
+        this.hops && !input.walk && !input.duck
+          ? Math.min(MAX_SPEED, pace + (this.hops - 1) * HOP_GAIN) * magnitude -
+            speed
+          : 0;
+      const a = MathUtils.clamp(
+        Math.max(strafe, boost),
+        0,
+        22.4 * magnitude * dt,
+      );
+      v.addScaledVector(dir, a);
     }
-    const speed =
-      (this.ground
-        ? input.duck
-          ? 2.8
-          : input.walk
-            ? 3.2
-            : input.run
-              ? 10.5
-              : 7.5
-        : 3.2) * magnitude;
-    const a = Math.max(
-      0,
-      Math.min(speed - v.dot(dir), (this.ground ? 12 : 7) * speed * dt),
-    );
-    v.addScaledVector(dir, a);
     const hs = Math.hypot(v.x, v.z);
-    if (hs > 19) {
-      v.x *= 19 / hs;
-      v.z *= 19 / hs;
+    if (hs > MAX_SPEED) {
+      v.x *= MAX_SPEED / hs;
+      v.z *= MAX_SPEED / hs;
     }
     for (const axis of ["x", "z"]) {
       const old = p[axis];
@@ -101,12 +146,16 @@ export class Player {
       v.y = Math.min(0, v.y);
     }
     if (p.y <= floor) {
-      if (!this.ground) this.impact = Math.min(0.12, -v.y * 0.01);
+      if (!this.ground) {
+        this.impact = Math.min(0.12, -v.y * 0.01);
+        this.timeOnGround = 0;
+      }
       p.y = floor;
       v.y = 0;
       this.ground = true;
     } else this.ground = false;
     this.speed = Math.hypot(v.x, v.z);
+    if (this.speed === 0 || (this.ground && this.speed < 0.1)) this.hops = 0;
     this.step += this.speed * dt;
     this.impact *= Math.exp(-dt * 13);
   }

@@ -218,3 +218,11 @@ export const collection = [
   color,
   stations,
 }));
+
+export const pistol = {
+  name: "Desert Eagle",
+  finish: "Solar Flare",
+  type: "deagle",
+  color: "#e0a447",
+};
+collection.push(pistol);

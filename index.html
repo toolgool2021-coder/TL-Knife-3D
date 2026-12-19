@@ -16,11 +16,15 @@
       <span id="fps">0 FPS</span
       ><canvas id="radar" width="160" height="160"></canvas>
     </div>
-    <div id="dot"></div>
+    <div id="dot"><i></i></div>
+    <div id="score"><span>УБИЙСТВА</span> <strong id="kills">0</strong></div>
+    <div id="feedback" hidden></div>
     <div id="velocity">
+      <b id="hops" hidden></b>
       <strong id="speed">000</strong> u/s <small id="state"></small>
     </div>
     <div id="loadout">
+      <span id="ammo" hidden></span>
       <small id="finish"></small><b id="name"></b><time id="timer">00:00</time>
     </div>
     <div id="touch" hidden>
@@ -31,9 +35,12 @@
         ><button data-act="jump">Прыжок</button
         ><button data-act="duck">Присед</button
         ><button data-act="trick">Трюк</button
-        ><button data-act="inventory">Ножи</button>
+        ><button data-act="inventory">Слоты</button>
+        <button data-act="switch">Нож</button>
+        <button data-act="reload" aria-label="Перезарядка">Заряд</button>
+        <button data-act="attack">Огонь</button>
       </div>
-      <button id="pauseTouch">Ⅱ</button>
+      <button id="pauseTouch" aria-label="Пауза"></button>
     </div>
     <div id="cover">
       <section id="panel">
@@ -45,8 +52,8 @@
         <section id="home">
           <small>КАРТА / 01</small>
           <h1>DUST<br /><em>ARENA</em></h1>
-          <p>Выбери нож и попробуй его в движении.</p>
-          <button id="play" class="primary">На арену <b>↗</b></button>
+          <p>Сбей роботов из дигла, разгонись в прыжке и крути оружие на ходу.</p>
+          <button id="play" class="primary">На арену</button>
           <p id="hint"></p>
         </section>
         <section id="inventory" hidden>
@@ -62,7 +69,7 @@
           </details>
         </section>
         <button id="resume" class="primary" hidden>
-          Вернуться на арену ↗
+          Вернуться на арену
         </button>
       </section>
     </div>
