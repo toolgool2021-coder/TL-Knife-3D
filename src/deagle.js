@@ -3,7 +3,9 @@ import { group, mesh, mat, plate } from "./models.js";
 
 import { deagle as solarFlare } from "./solar.js";
 import { flashMap } from "./gun-motion.js";
-export const RELOAD = 1.32;
+import { pistol } from "./catalog.js";
+import { alignHand, reloadPose } from "./handling.js";
+export const RELOAD = pistol.reloadTime;
 const Z = new T.Vector3(0, 0, 1),
   X = new T.Vector3(1, 0, 0);
 const turn = Math.PI * 2;
@@ -276,7 +278,7 @@ export class Deagle {
   update(dt, right, left, { x, y, z, bank, pitch, display, clock }) {
     this.t +=
       dt *
-      (this.action === "Trick" ? 0.7 : this.action === "Inspect" ? 0.58 : 1);
+      (this.action === "Trick" ? 0.91 : this.action === "Inspect" ? 0.81 : 1);
     const t = this.t;
     const inspect = this.action === "Inspect",
       trick = this.action === "Trick",
@@ -288,8 +290,11 @@ export class Deagle {
         ? pulse(t, 0, 0.45, 1.42, 1.93)
         : 0;
     const show = trick ? pulse(t, 0, 0.28, 1.04, 1.39) : 0;
-    const swap = reload ? pulse(t, 0, 0.23, 0.94, RELOAD) : 0;
-    const mag = reload ? pulse(t, 0.19, 0.54, 0.64, 0.91) : 0;
+    const motion = reloadPose(reload ? t / RELOAD : 0);
+    const swap = motion.lift,
+      mag = motion.travel;
+    const flourish = trick && this.direction > 0;
+    const cross = flourish ? pulse(t, 0.13, 0.61, 0.69, 1.23) : 0;
     const u = trick ? T.MathUtils.clamp((t - 0.28) / 0.76, 0, 1) : 0;
     const arc = 4 * u * (1 - u),
       flick = trick ? pulse(t, 0.02, 0.154, 0.154, 0.315) : 0;
@@ -298,7 +303,7 @@ export class Deagle {
       ? Math.sin(Math.min(1, t / 0.32) * Math.PI) * Math.exp(-9 * t) * 2.9
       : 0;
     const twirl = inspect ? ease(t, 0.63, 1.36) : 0;
-    const spin = turn * (this.direction * 2 * u - twirl);
+    const spin = turn * (this.direction * (flourish ? 1 : 2) * u - twirl);
     let open = trick
       ? pulse(t, 0.23, 0.41, 0.9, 1.07)
       : inspect
@@ -316,7 +321,12 @@ export class Deagle {
       .multiply(
         new T.Quaternion().setFromAxisAngle(
           X,
-          bank - 0.11 + present * 0.39 + swap * 0.7 + 0.16 * show,
+          bank -
+            0.022 +
+            present * 0.39 +
+            swap * 0.47 +
+            0.16 * show +
+            0.09 * motion.twist,
         ),
       )
       .multiply(
@@ -324,25 +334,28 @@ export class Deagle {
           Z,
           0.042 +
             kick * 0.31 +
-            swap * 0.34 +
+            swap * 0.23 +
+            0.09 * motion.seat -
+            0.078 * motion.dip +
             present * 0.09 -
             flick * 0.15 -
             catchDip * 0.13,
         ),
       );
     this.grip.set(
-      x + 0.339 - 0.095 * show - 0.097 * present + 0.06 * swap,
+      x + 0.329 - 0.095 * show - 0.097 * present - 0.044 * swap - 0.172 * cross,
       y -
-        0.437 +
+        0.413 +
         0.103 * show -
         0.084 * flick -
         0.08 * catchDip +
         0.069 * present +
         0.103 * Math.sin(twirl * Math.PI) +
-        0.162 * swap +
+        0.222 * swap +
+        0.022 * motion.seat +
         0.027 * kick,
       z -
-        0.08 +
+        0.158 +
         0.115 * kick -
         0.065 * present -
         0.102 * Math.sin(twirl * Math.PI),
@@ -374,6 +387,7 @@ export class Deagle {
       .set(-0.105, -0.026, 0.076)
       .applyQuaternion(this.base)
       .add(this.grip);
+    alignHand(right.mount, -1, 0.44, Math.max(0, 1 - present));
     right.pose(open, false, true);
     this.prop.quaternion
       .copy(this.base)
@@ -389,7 +403,8 @@ export class Deagle {
       .applyQuaternion(this.base)
       .add(this.grip)
       .sub(this.pivot.applyQuaternion(this.prop.quaternion));
-    this.prop.position.y += 0.39 * arc;
+    if (flourish) this.prop.rotateY(turn * ease(u, 0, 1));
+    this.prop.position.y += (flourish ? 0.52 : 0.39) * arc;
     this.prop.position.z -= 0.5 * arc;
     this.prop.position.x -= 0.09 * arc;
     if (recover) {
@@ -398,25 +413,30 @@ export class Deagle {
     } else if (this.action === "Recover") this.action = "";
     this.slide.position[this.solar ? "z" : "x"] = shot
       ? (this.solar ? -1 : 1) * -0.095 * pulse(t, 0, 0.04, 0.04, 0.168)
-      : 0;
+      : (this.solar ? 1 : -1) * 0.099 * motion.rack;
     this.mag.position.set(
       this.solar ? 0 : -0.061 * mag,
-      -0.412 * mag,
+      -0.82 * mag + 0.017 * motion.seat,
       this.solar ? 0.061 * mag : 0,
     );
+    const lateral =
+      motion.twist * (0.135 - 0.27 * ease(t / RELOAD, 0.4, 0.57)) * mag;
+    if (this.solar) this.mag.position.x += lateral;
+    else this.mag.position.z += lateral;
+    this.mag.rotation.z = mag * 0.12;
     this.flash.visible = shot && t < 0.068;
     if (this.flash.visible) this.flash.scale.setScalar(1.5 - 14 * t);
     const freeHand = inspect || trick || !!display || this.action === "Recover";
     this.support = T.MathUtils.damp(this.support, freeHand ? 0 : 1, 16, dt);
-    const reach = reload ? pulse(t, 0, 0.23, 0.96, 1.32) : 0;
+    const reach = motion.reach;
     const release = 1 - this.support;
     left.mount.visible = release < 0.993;
     if (left.mount.visible) {
       left.mount.position
         .set(
-          -0.121 + 0.086 * reach - 0.061 * mag,
-          -0.104 - 0.234 * reach - 0.412 * mag,
-          -0.177,
+          -0.119 + 0.064 * reach - 0.061 * mag,
+          -0.084 - 0.19 * reach - 0.72 * mag + 0.017 * motion.seat,
+          -0.158 + lateral * 0.88,
         )
         .applyQuaternion(this.base)
         .add(this.grip);
@@ -428,9 +448,10 @@ export class Deagle {
         .multiply(
           new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI),
         );
+      alignHand(left.mount, 1, 0.52, this.support);
       left.pose(0.04 + 0.24 * release + 0.28 * Math.sin(Math.PI * reach));
     }
-    if (t > (trick ? 1.39 : inspect ? 1.93 : reload ? RELOAD : 0.32))
+    if (t >= (trick ? 1.39 : inspect ? 1.93 : reload ? RELOAD : 0.32))
       this.action = "";
   }
 }

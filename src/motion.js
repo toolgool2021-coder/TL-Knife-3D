@@ -49,6 +49,35 @@ const inspections = {
   pair: ["cross reverse reach", "reach cross low balance cross"],
   classic: ["balance flat reverse", "reverse reach loft catch"],
   kukri: ["low flat balance point", "balance dip cross reverse reach"],
+  tanto: ["reach show point flat", "shut point loft float catch flat"],
+  harpoon: ["dip reach flat reverse", "point reverse dip loft float catch"],
+  crescent: ["show cross point balance", "flat point curl fan orbit catch"],
+  kite: ["reverse point balance flat", "low cross loft float catch point"],
+};
+
+// Hand path, tempo, flight height, cross-body travel, rotation of the
+// spin plane. Zero height indicates that a finger remains in the ring.
+const signatures = {
+  butterfly: ["dip point balance show", 1.51, 0.31, 0.13, 0.48],
+  ring: ["reach cross reverse low", 1.28, 0, 0.05, -0.76],
+  m9: ["low show reach dip", 1.68, 0.36, -0.14, 0.28],
+  bayonet: ["point reverse flat reach", 1.56, 0.43, 0.13, -0.36],
+  skeleton: ["flat balance point cross", 1.39, 0, -0.12, 0.93],
+  talon: ["dip reverse cross show", 1.31, 0, 0.21, 0.44],
+  flip: ["low point reverse reach", 1.38, 0.24, 0.18, -0.54],
+  gut: ["reach dip flat point", 1.53, 0.32, -0.15, -0.61],
+  huntsman: ["dip cross reverse balance", 1.62, 0.29, 0.16, 0.79],
+  bowie: ["low reach point flat", 1.72, 0.38, -0.08, -0.23],
+  stiletto: ["point cross show reverse", 1.29, 0.46, 0.125, 0.61],
+  ursus: ["dip flat reach show", 1.54, 0.34, 0.09, -0.91],
+  navaja: ["low show reverse cross", 1.35, 0.27, -0.115, 0.59],
+  pair: ["cross reach reverse point", 1.47, 0.23, 0.08, -0.37],
+  classic: ["show reverse flat dip", 1.49, 0.35, 0.14, -0.14],
+  kukri: ["low point cross reverse", 1.63, 0.28, -0.18, 0.5],
+  tanto: ["dip balance flat reverse", 1.44, 0.34, 0.215, 0.63],
+  harpoon: ["point reach flat show", 1.6, 0.41, -0.185, -0.48],
+  crescent: ["low cross balance reach", 1.46, 0.25, 0.18, -1.02],
+  kite: ["flat reverse reach point", 1.34, 0.47, 0.165, 0.82],
 };
 
 function clip(name, words, duration) {
@@ -83,22 +112,21 @@ export class Animator {
     channels.forEach((k) => (this.node[k] = 0));
     this.mixer = new T.AnimationMixer(this.node);
     const [inspect, rare] = inspections[type];
+    const [path, tempo, height, travel, bank] = signatures[type];
+    this.flight = { height, travel, bank };
+    const back = path.split(" ").reverse().join(" ");
     this.clips = {
-      Equip: clip("Equip", "low dip", 0.35),
-      Inspect: clip("Inspect", inspect, 3.64),
-      "Inspect Rare": clip("Inspect Rare", rare, 4.31),
-      Trick: clip("Trick", "low reach balance dip", 1.87),
-      "Trick Alternate": clip(
-        "Trick Alternate",
-        "dip show reach balance low",
-        2.27,
-      ),
+      Equip: clip("Equip", "low dip", 0.27),
+      Inspect: clip("Inspect", inspect, 1.36 + tempo),
+      "Inspect Rare": clip("Inspect Rare", rare, 1.94 + tempo),
+      Trick: clip("Trick", path, tempo),
+      "Trick Alternate": clip("Trick Alternate", back, tempo + 0.31),
       "Idle Variant": clip("Idle Variant", "show", 3.1),
     };
     this.clips["Inspect Alternate"] = clip(
       "Inspect Alternate",
       inspect.split(" ").reverse().join(" "),
-      3.79,
+      1.5 + tempo,
     );
     this.clips["Idle Drift"] = clip(
       "Idle Drift",
@@ -107,10 +135,10 @@ export class Animator {
     );
     this.clips["Trick Combo"] = clip(
       "Trick Combo",
-      "dip show balance reach reverse point dip",
-      3.61,
+      path + " " + back,
+      tempo * 2 + 0.04,
     );
-    this.clips.Slash = clip("Slash", "point cross low", 0.44);
+    this.clips.Slash = clip("Slash", "point cross low", 0.36);
     for (const clip of Object.values(this.clips))
       if (clip.name.startsWith("Trick"))
         clip.lift = clip.tracks[1].createInterpolant();
@@ -150,13 +178,15 @@ export class Animator {
   }
   update(dt, idle, enabled) {
     const prev = this.action.time;
+    this.node.travel = this.node.bank = 0;
     this.mixer.update(dt);
     const { name, duration } = this.action.getClip();
     if (name.startsWith("Trick")) {
       const t = this.action.time / duration,
         p = this.node;
       const smooth = T.MathUtils.smoothstep;
-      const loop = ["ring", "talon", "skeleton"].includes(this.type);
+      const { height, travel, bank } = this.flight;
+      const loop = height === 0;
       const fan = this.type === "butterfly";
       const second = name === "Trick Alternate";
       const combo = name === "Trick Combo",
@@ -171,7 +201,12 @@ export class Animator {
         Math.PI *
         (loop ? smooth(air, 0, 1) : air);
       if (combo && t >= 0.5) p.spin -= Math.PI * 2;
-      p.toss = loop ? 0 : arc * (fan && !second ? 0.37 : 0.42);
+      const reverse = second || (combo && t >= 0.5);
+      // Smooth cross-body arc, then a short counter-rotation at the catch.
+      const sweep = Math.sin(Math.PI * air);
+      p.travel = travel * sweep * (reverse ? -1 : 1);
+      p.bank = bank * sweep * (reverse ? -1 : 1);
+      p.toss = height * arc * (reverse ? 0.86 : 1);
       if (t < 1)
         p.lift =
           (loop ? 0.1 : -0.08) * arc -
@@ -180,13 +215,18 @@ export class Animator {
       p.open = reach * (loop ? 0.4 : 0.8);
       if (fan) {
         p.hinge =
-          0.94 * (smooth(t, 0.03, 0.2) - smooth(t, 0.23, 0.41)) +
-          0.65 * (smooth(t, 0.5, 0.68) - smooth(t, 0.68, 0.81));
+          0.94 * (smooth(phase, 0.03, 0.2) - smooth(phase, 0.23, 0.41)) +
+          0.65 * (smooth(phase, 0.5, 0.68) - smooth(phase, 0.68, 0.81));
       } else if (["flip", "navaja", "stiletto"].includes(this.type)) {
-        p.hinge = smooth(t, 0.07, 0.24) - smooth(t, 0.55, 0.75);
+        p.hinge = smooth(phase, 0.07, 0.24) - smooth(phase, 0.55, 0.75);
       }
-      if (prev < 0.22 * duration && t >= 0.22) this.sound.play("toss");
-      if (prev < 0.76 * duration && t >= 0.76) this.sound.play("catch");
+      const cycles = combo ? 2 : 1;
+      for (let n = 0; n < cycles; n++) {
+        if ((prev / duration) * cycles < n + 0.22 && t * cycles >= n + 0.22)
+          this.sound.play("toss");
+        if ((prev / duration) * cycles < n + 0.76 && t * cycles >= n + 0.76)
+          this.sound.play("catch");
+      }
     }
     this.time = idle ? this.time + dt : 0;
     if (enabled && this.time > 8 && !this.action.isRunning())

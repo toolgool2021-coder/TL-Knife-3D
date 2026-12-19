@@ -1,6 +1,6 @@
 import * as T from "./vendor/three.js";
 import { group, mesh, mat, plate } from "./models.js";
-import { RELOAD } from "./deagle.js";
+import { alignHand, reloadPose } from "./handling.js";
 
 const smooth = T.MathUtils.smoothstep;
 const envelope = (t, a, b, c, d) => smooth(t, a, b) * (1 - smooth(t, c, d));
@@ -36,7 +36,7 @@ function build(scene, d) {
     stripe = mat(d.color, 0.36, 0.32);
   stripe.emissive.set(d.color).multiplyScalar(0.26);
   const compact = t === "pulse" || t === "vortex",
-    scoped = t === "lynx" || t === "ion",
+    scoped = d.sight === "optic",
     heavy = t === "atlas";
   const front = compact ? 0.932 : scoped ? 1.477 : heavy ? 1.255 : 1.168;
   const tip =
@@ -292,6 +292,90 @@ function build(scene, d) {
   return { prop, mag, bolt, flash, tip, hand };
 }
 
+// Individual balance, display side, roll, reload cant and the magazine's arc
+// are expressed in the model's local frame. The same poses drive both hands.
+const choreography = {
+  ak: {
+    pace: 1.26,
+    arc: 0.24,
+    axis: 0.28,
+    yaw: 0.62,
+    roll: 0.48,
+    cant: 0.42,
+    pull: 0.29,
+    rock: 0.36,
+  },
+  m4: {
+    pace: 1.34,
+    arc: 0.19,
+    axis: -0.21,
+    yaw: 0.74,
+    roll: -0.64,
+    cant: 0.29,
+    pull: -0.05,
+    rock: -0.09,
+  },
+  pulse: {
+    pace: 1.49,
+    arc: 0.29,
+    axis: 0.69,
+    yaw: 0.48,
+    roll: 0.88,
+    cant: 0.58,
+    pull: 0.44,
+    rock: -0.21,
+  },
+  vortex: {
+    pace: 1.43,
+    arc: 0.34,
+    axis: -0.53,
+    yaw: 0.71,
+    roll: -0.45,
+    cant: -0.65,
+    pull: -0.51,
+    rock: 0.22,
+  },
+  nova: {
+    pace: 1.19,
+    arc: 0.21,
+    axis: -0.34,
+    yaw: 0.54,
+    roll: 0.66,
+    cant: 0.37,
+    pull: 0.12,
+    rock: -0.31,
+  },
+  lynx: {
+    pace: 1.13,
+    arc: 0.135,
+    axis: 0.14,
+    yaw: 0.81,
+    roll: -0.28,
+    cant: 0.26,
+    pull: -0.14,
+    rock: 0.13,
+  },
+  atlas: {
+    pace: 1.09,
+    arc: 0.12,
+    axis: -0.09,
+    yaw: 0.59,
+    roll: 0.31,
+    cant: 0.61,
+    pull: 0.03,
+    rock: 0.24,
+  },
+  ion: {
+    pace: 1.22,
+    arc: 0.2,
+    axis: 0.44,
+    yaw: 0.77,
+    roll: -0.55,
+    cant: 0.51,
+    pull: -0.19,
+    rock: -0.19,
+  },
+};
 export class Longarm {
   constructor(scene, data) {
     Object.assign(this, build(scene, data));
@@ -321,47 +405,86 @@ export class Longarm {
     return true;
   }
   update(dt, right, left, { x, y, z, bank, pitch, display, clock }) {
-    const t = (this.t += dt),
-      d = this.data;
+    const d = this.data,
+      style = choreography[d.type];
     const trick = this.action === "Trick",
       inspect = this.action === "Inspect",
       fire = this.action === "Fire",
       reload = this.action === "Reload";
+    const t = (this.t += dt * (trick || inspect ? style.pace : 1));
     const turn = trick ? envelope(t, 0, 0.62, 1.96, 2.78) : 0;
     const spin = trick ? smooth(t, 0.51, 2.04) : 0;
     const show = display ? 1 : inspect ? envelope(t, 0, 0.74, 2.56, 3.46) : 0;
-    const tilt = reload ? envelope(t, 0, 0.23, 0.97, RELOAD) : 0;
-    const mag = reload ? envelope(t, 0.17, 0.59, 0.62, 0.98) : 0;
+    const motion = reloadPose(reload ? t / d.reloadTime : 0);
+    const tilt = motion.lift,
+      mag = motion.travel;
+    const toss = trick && this.reverse < 0;
+    const free = toss ? envelope(t, 0.49, 0.78, 1.62, 1.98) : 0;
+    const flip = toss ? smooth(t, 0.56, 1.85) : 0;
+    const arc = 4 * flip * (1 - flip);
+    const look = inspect ? envelope(t, 0.45, 1.2, 1.38, 2.45) : 0;
+    const flourish = trick ? Math.sin(spin * 2 * Math.PI) : 0;
+    const catchDip = toss ? envelope(t, 1.7, 1.94, 1.98, 2.34) : 0;
     const snap = fire
       ? Math.sin(Math.min(1, t / 0.21) * Math.PI) * Math.exp(-13 * t) * 2.45
       : 0;
     const roll =
       show *
-        (display ? 0.12 * Math.sin(clock * 1.7) : 0.54 * Math.sin(2.56 * t)) +
-      0.29 * tilt +
-      0.74 * this.reverse * Math.sin(spin * 2 * Math.PI);
+        (display
+          ? 0.12 * Math.sin(clock * 1.7)
+          : style.roll * Math.sin(2.56 * t)) +
+      style.cant * tilt +
+      style.rock * motion.twist +
+      (toss ? 0.19 : 0.53 + style.axis * 0.42) * this.reverse * flourish;
     const q = this.prop.quaternion,
       pos = this.prop.position;
     const scale = this.prop.scale.x;
     q.setFromEuler(
       new T.Euler(
         pitch * 0.33,
-        1.775 + show * 0.62 + turn * 0.61 + tilt * 0.25,
+        1.762 +
+          show * (display ? 0.62 : style.yaw) +
+          turn * (0.61 + style.axis * 0.24) +
+          tilt * (0.39 + 0.33 * style.rock) +
+          look * style.axis * 0.43,
         0,
         "YXZ",
       ),
     );
-    q.multiply(new T.Quaternion().setFromAxisAngle(X, bank - 0.088 + roll));
+    q.multiply(new T.Quaternion().setFromAxisAngle(X, bank - 0.025 + roll));
     q.multiply(
       new T.Quaternion().setFromAxisAngle(
         Z,
-        0.027 + 0.112 * snap + 0.227 * tilt + show * 0.095 + 0.12 * turn,
+        0.027 +
+          0.081 * snap +
+          0.174 * tilt +
+          0.073 * motion.seat -
+          0.049 * motion.dip +
+          show * 0.095 +
+          0.12 * turn +
+          look * style.roll * 0.19 +
+          flourish * style.axis * 0.27,
       ),
     );
     pos.set(
-      x + 0.382 + show * 0.17 + 0.12 * turn + 0.089 * tilt,
-      y - 0.513 + show * 0.121 + turn * 0.235 + tilt * 0.149 + 0.023 * snap,
-      z - 0.222 - show * 0.142 - turn * 0.41 + 0.091 * snap,
+      x +
+        0.397 +
+        show * 0.17 +
+        0.075 * turn -
+        0.046 * tilt +
+        look * style.axis * 0.16 +
+        flourish * style.axis * 0.23,
+      y -
+        0.513 +
+        show * 0.121 +
+        turn * 0.194 +
+        tilt * 0.234 -
+        0.064 * catchDip +
+        0.07 * look -
+        0.046 * motion.dip +
+        0.038 * motion.seat +
+        0.023 * snap,
+      z - 0.312 - show * 0.142 + 0.105 * look - turn * 0.41 + 0.091 * snap,
     );
     if (display) pos.set(display * 0.349, y - 0.27, z - 0.225);
     if (this.action === "Recover") {
@@ -370,34 +493,66 @@ export class Longarm {
       pos.lerp(this.fromPos, ease);
       if (!ease) this.action = "";
     }
-    // Both palms follow sockets in model space, including during the roll.
+    // Take both hands off the prop during the aerial roll.
+    const palmQ = q.clone();
     right.mount.quaternion.copy(q).multiply(rightGrip);
     right.mount.position.set(-0.112, -0.029, 0.076).applyQuaternion(q).add(pos);
-    right.pose(0, false, true);
-    const magOffset = d.type === "vortex" ? 0.557 : -0.465;
-    this.mag.position.set(0.037 * mag, magOffset * mag, 0);
-    this.bolt.position.x = -snap * (d.type === "nova" ? 0.17 : 0.064);
+    right.mount.position.y -= 0.093 * free;
+    alignHand(right.mount, -1, 0.48, 1 - show);
+    right.pose(0.72 * free, false, true);
+    const top = d.type === "vortex",
+      drum = d.type === "pulse",
+      belt = d.type === "atlas";
+    const magOffset = top ? 0.62 : drum ? -0.54 : belt ? -0.85 : -0.78;
+    const drift = (0.11 - 0.38 * smooth(t / d.reloadTime, 0.4, 0.56)) * mag;
+    this.mag.position.set(
+      style.pull * mag,
+      magOffset * mag + 0.017 * motion.seat,
+      drift,
+    );
+    this.mag.rotation.z = mag * style.rock;
+    this.bolt.position.x =
+      -snap * (d.type === "nova" ? 0.17 : 0.064) -
+      motion.rack * (d.type === "nova" ? 0.25 : 0.13);
     this.flash.visible = fire && t < 0.05;
     left.mount.visible = true;
-    const reach = reload ? envelope(t, 0, 0.225, 1.012, RELOAD) : 0;
-    const grip = new T.Vector3(this.hand, 0.265, 0);
-    grip.lerp(
-      new T.Vector3(
-        0.414 + 0.037 * mag,
-        (d.type === "vortex" ? 0.45 : -0.127) + magOffset * mag,
-        0,
-      ),
+    const reach = motion.reach;
+    const grip = new T.Vector3(this.hand, 0.245, 0);
+    const hold = new T.Vector3(
+      top ? 0.25 : drum ? 0.55 : 0.414,
+      top ? 0.44 : drum ? 0.115 : belt ? -0.037 : -0.093,
+      0,
+    );
+    hold.applyQuaternion(this.mag.quaternion).add(this.mag.position);
+    grip.lerp(hold, reach).multiplyScalar(scale);
+    const cradleQ = cradle.clone();
+    cradleQ.slerp(
+      new T.Quaternion()
+        .setFromAxisAngle(Z, -1.11)
+        .multiply(
+          new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI),
+        ),
       reach,
     );
-    grip.multiplyScalar(scale);
-    left.mount.quaternion.copy(q).multiply(cradle);
-    left.mount.position
-      .set(0, -0.093, -0.126)
-      .applyQuaternion(q)
-      .add(pos)
-      .add(grip.applyQuaternion(q));
-    left.pose(0.137 + 0.47 * Math.sin(reach * Math.PI));
-    if (t > (trick ? 2.78 : inspect ? 3.46 : reload ? RELOAD : 0.21))
+    left.mount.quaternion.copy(palmQ).multiply(cradleQ);
+    const anchor = new T.Vector3(0, 0.124, -0.083).applyQuaternion(
+      left.mount.quaternion,
+    );
+    left.mount.position.copy(grip).applyQuaternion(palmQ).add(pos).sub(anchor);
+    left.mount.position.y -= free * 0.076;
+    alignHand(left.mount, 1, 0.68, 0.68 * (1 - show));
+    left.pose(0.14 + 0.41 * Math.sin(reach * Math.PI) + 0.66 * free);
+    if (toss) {
+      const pivot = new T.Vector3(0.34, 0.27, 0).multiplyScalar(scale);
+      const center = pivot.clone().applyQuaternion(q);
+      this.prop.rotateY(style.axis * arc);
+      this.prop.rotateX(Math.PI * 2 * flip);
+      pos.add(center).sub(pivot.applyQuaternion(q));
+      pos.y += arc * style.arc;
+      pos.z -= arc * 0.38;
+      pos.x += arc * (style.axis * 0.245 - 0.08);
+    }
+    if (t >= (trick ? 2.78 : inspect ? 3.46 : reload ? d.reloadTime : 0.21))
       this.action = "";
   }
 }

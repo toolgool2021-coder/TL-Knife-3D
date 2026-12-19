@@ -44,6 +44,10 @@ export function sound(event, weapon) {
       click();
       click(0.075);
       break;
+    case "startUse":
+      click();
+      voice(345, 620, 0.078, 0.35);
+      break;
     case "tick":
       voice(1030, 990, 0.033, 0.094);
       break;
@@ -78,19 +82,26 @@ export function sound(event, weapon) {
       click(0.107);
       break;
     case "Trick":
-      air(0.2);
-      air(0.88);
-      click(1.49);
+      air(0.08);
       break;
     case "Inspect":
-      air(0.19);
-      click(0.64);
+      air(0.12);
+      click(0.46);
       break;
     case "reload":
-      click(0.2);
-      air(0.46);
-      click(0.9);
-      click(1.06);
+      air();
+      break;
+    case "magOut":
+      click();
+      voice(570, 160, 0.055, 0.135);
+      break;
+    case "magIn":
+      click();
+      voice(270, 75, 0.066, 0.24);
+      break;
+    case "rack":
+      voice(2100, 490, 0.068, 0.105, 0, "noise");
+      click(0.052);
       break;
     case "toss":
       air();

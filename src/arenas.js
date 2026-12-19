@@ -9,7 +9,7 @@ export const maps = {
       [-13, 9],
       [14, 16],
     ],
-    defense: [6, -11],
+    defense: [5, -35],
     base: [0, 29],
     limit: 89,
     tint: "#ffbd4a",

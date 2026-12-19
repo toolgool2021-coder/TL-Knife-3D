@@ -1,0 +1,432 @@
+#displayOptions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+#displayOptions button {
+  font-size: 13px;
+  font-weight: 700;
+  background: #203445;
+  color: var(--glow);
+  padding: 11px;
+}
+#editHelp,
+#viewHint {
+  color: #afc1d2;
+  font: 12px/1.45 system-ui;
+  letter-spacing: 0;
+  text-transform: none;
+  margin-bottom: 12px;
+}
+#ammo.loading {
+  background: linear-gradient(var(--accent), var(--accent)) bottom
+    left/var(--mag) 3px no-repeat;
+  padding: 0 0 4px;
+}
+@media (pointer: fine) {
+  #slots {
+    bottom: 2.8vh;
+  }
+  #buyHint {
+    bottom: calc(2.8vh + 41px);
+  }
+  #velocity {
+    left: 3vw;
+    transform: none;
+    text-align: left;
+    bottom: calc(4vh + 44px);
+  }
+}
+@media (pointer: coarse) {
+  :root {
+    --west: max(env(safe-area-inset-left), 2.4vw);
+    --east: max(env(safe-area-inset-right), 2.4vw);
+    --north: max(env(safe-area-inset-top), 2.5vh);
+    --south: max(env(safe-area-inset-bottom), 3vh);
+  }
+  #touch {
+    --size: min(var(--button), 13.8vh, 7.8vw);
+    --pitch: calc(var(--size) + 7px);
+    --base: min(16vw, 30vh, 128px);
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  #touch button,
+  #stick,
+  #slots button {
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    border: 1px solid #d6efff59;
+    box-shadow:
+      inset 0 1px 1px #ffffff29,
+      0 2px 5px #00162d19;
+    color: #f8fcff;
+    background: #0a1627a6;
+    font: 650 clamp(10px, 2.8vh, 12px)/1 system-ui;
+    border-radius: 10px;
+    padding: 0;
+  }
+  #touch button {
+    position: absolute;
+    min-height: 34px;
+    display: grid;
+    place-items: center;
+  }
+  #touch #stick {
+    width: var(--base);
+    left: calc(var(--west) + 2.2vw);
+    bottom: calc(var(--south) + 5.8vh);
+    border-radius: 50%;
+    border: 1.5px solid #fffb;
+    background: radial-gradient(
+      circle,
+      #13233935 42%,
+      #edf8ff6b 43%,
+      #13233947 45%,
+      #0f182570
+    );
+  }
+  #stick i {
+    background: #effbffea;
+    box-shadow: 0 2px 8px #0005;
+    width: 38%;
+  }
+  #stick.fast i {
+    background: var(--accent);
+  }
+  #pad {
+    display: contents;
+  }
+  #touch #pad button,
+  #touch button[data-act="shoot"] {
+    width: var(--size);
+    height: var(--size);
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-size: clamp(8px, calc(var(--size) * 0.185), 12px);
+  }
+  #touch svg {
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    pointer-events: none;
+    width: 45%;
+    height: 45%;
+  }
+  #touch button[data-act="shoot"] {
+    width: calc(var(--size) * 1.48);
+    height: calc(var(--size) * 1.48);
+    right: calc(var(--east) + var(--pitch) * 1.12);
+    bottom: calc(var(--south) + var(--pitch) * 1.14);
+    background: radial-gradient(circle, #46291a8c, #281409bb);
+    color: #ffcc6d;
+    border: 2px solid var(--accent);
+    box-shadow: inset 0 0 0 4px #ffc76525;
+  }
+  #touch [data-act="shoot"] svg {
+    width: 62%;
+    height: 62%;
+    stroke-width: 1.45;
+  }
+  #touch [data-act="duck"] {
+    right: var(--east);
+    bottom: var(--south);
+  }
+  #touch [data-act="jump"] {
+    right: var(--east);
+    bottom: calc(var(--south) + 1.16 * var(--pitch));
+  }
+  #touch [data-act="aim"] {
+    right: var(--east);
+    bottom: calc(var(--south) + 2.32 * var(--pitch));
+  }
+  #touch [data-act="reload"] {
+    right: calc(var(--east) + 1.12 * var(--pitch));
+    bottom: var(--south);
+  }
+  #touch [data-act="switch"] {
+    right: calc(var(--east) + 2.24 * var(--pitch));
+    bottom: var(--south);
+  }
+  #touch [data-act="inspect"],
+  #touch [data-act="trick"] {
+    left: calc(var(--west) + var(--base) + 4.4vw);
+    bottom: calc(var(--south) + var(--pitch) * 1.16);
+  }
+  #touch [data-act="trick"] {
+    bottom: calc(var(--south) + var(--pitch) * 2.22);
+    color: var(--glow);
+  }
+  #touch #pauseTouch {
+    top: var(--north);
+    left: var(--west);
+    width: 36px;
+    height: 36px;
+  }
+  #touch [data-act="shop"],
+  #touch [data-act="inventory"] {
+    top: var(--north);
+    left: calc(var(--west) + 41px);
+    height: 36px;
+    width: 61px;
+  }
+  #touch #pad [data-act="inventory"] {
+    left: calc(var(--west) + 107px);
+    height: 36px;
+    border-radius: 10px;
+    width: 46px;
+    font-size: 11px;
+  }
+  #touch [data-act="use"] {
+    right: calc(var(--east) + var(--pitch) * 2.8);
+    top: auto;
+    bottom: calc(var(--south) + var(--pitch) * 1.55);
+    width: 74px;
+    height: 42px;
+    color: var(--accent);
+  }
+  #touch [data-act="drop"],
+  #touch [data-act="bomb"] {
+    top: calc(var(--north) + 69px);
+    left: var(--west);
+    width: 60px;
+    height: 34px;
+  }
+  #touch [data-act="bomb"] {
+    left: calc(var(--west) + 65px);
+    color: var(--accent);
+  }
+  #touch button.held,
+  #touch button:active,
+  #slots button.active {
+    border-color: var(--accent);
+    color: #ffcf7a;
+    background: #172233ed;
+    box-shadow: inset 0 0 0 2px #ffa93469;
+  }
+  #slots {
+    width: min(37vw, 330px);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    bottom: var(--south);
+    gap: 4px;
+    touch-action: none;
+  }
+  .menu #slots {
+    display: none;
+  }
+  #slots button {
+    white-space: normal;
+    font-size: clamp(9px, 1.35vw, 12px);
+    height: 39px;
+    overflow: hidden;
+    padding: 0 2px;
+  }
+  #slots .empty {
+    opacity: 0.66;
+  }
+  #telemetry {
+    right: var(--east);
+    top: var(--north);
+  }
+  #radar {
+    width: clamp(56px, 17vh, 100px);
+    margin-top: 3px;
+  }
+  #health {
+    left: var(--west);
+    top: calc(var(--north) + 41px);
+    border-radius: 6px;
+  }
+  #health i {
+    display: none;
+  }
+  body:not(.menu) #loadout {
+    bottom: auto;
+    left: var(--west);
+    top: calc(var(--north) + 111px);
+    text-align: left;
+    max-width: 22vw;
+    background: #091528a6;
+    border-radius: 7px;
+    padding: 4px 8px;
+  }
+  #loadout b {
+    font-size: 11px;
+  }
+  #ammo {
+    font-size: 17px;
+  }
+  #mission {
+    top: calc(var(--north) + 31px);
+    font-size: clamp(10px, 2.7vh, 13px);
+    max-width: 43vw;
+    width: max-content;
+  }
+  #score {
+    top: var(--north);
+  }
+  #buyHint {
+    bottom: calc(var(--south) + 44px);
+    font-size: 10px;
+    padding: 4px 6px;
+  }
+  #touch .chosen,
+  body.editing #slots.chosen {
+    outline: 2px solid var(--glow);
+    outline-offset: 3px;
+    background: #0d576ad4;
+  }
+  body.editing #touch button[hidden] {
+    display: grid !important;
+  }
+  body.editing #touch #pad button[hidden] {
+    display: flex !important;
+  }
+  body.editing #slots[hidden] {
+    display: grid !important;
+  }
+  body.editing #slots button {
+    pointer-events: none;
+  }
+  body.editing :is(#hud, #telemetry, #velocity, #loadout, #scope) {
+    display: none;
+  }
+  #editor {
+    position: fixed;
+    top: var(--north);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 8;
+    display: grid;
+    gap: 6px;
+    background: #071423f5;
+    padding: 10px;
+    border: 1px solid #54788c;
+    font-size: 11px;
+    border-radius: 12px;
+    width: min(316px, 94vw);
+  }
+  #editor.lower {
+    top: auto;
+    bottom: var(--south);
+  }
+  #editor div,
+  #editor label {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  #editor label {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    min-height: 26px;
+    white-space: nowrap;
+  }
+  #editor input {
+    accent-color: var(--accent);
+    margin: 0;
+  }
+  #editor input[type="range"] {
+    width: 92px;
+  }
+  #editor input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+  }
+  #editor button {
+    padding: 8px 10px;
+    font-weight: 700;
+  }
+  #editor #saveHUD {
+    background: var(--accent);
+    color: #091828;
+  }
+  #editTitle {
+    color: var(--glow);
+    font-size: 12px;
+  }
+}
+@media (pointer: coarse) and (max-height: 350px) and (orientation: landscape) {
+  #touch {
+    --size: min(var(--button), 12.8vh, 7.6vw);
+  }
+  #touch #stick {
+    bottom: var(--south);
+  }
+  #touch [data-act="use"] {
+    width: 64px;
+  }
+  #slots {
+    width: 34vw;
+  }
+  #editor {
+    width: 272px;
+  }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  #touch {
+    --size: min(var(--button), 13vw);
+    --base: min(29vw, 125px);
+  }
+  #touch #stick {
+    bottom: calc(var(--south) + 6vh);
+  }
+  #slots {
+    width: 90vw;
+    bottom: calc(var(--south) + 4.25 * min(var(--button, 51px), 13vw) + 23px);
+  }
+  #buyHint {
+    bottom: calc(
+      var(--south) + 4.25 * min(var(--button, 51px), 13vw) + 23px + 45px
+    );
+  }
+  #touch [data-act="inspect"],
+  #touch [data-act="trick"] {
+    left: var(--west);
+    bottom: calc(var(--south) + 3 * var(--pitch));
+  }
+  #touch [data-act="trick"] {
+    left: calc(var(--west) + var(--pitch));
+  }
+  #touch [data-act="use"] {
+    right: calc(var(--east) + 1.25 * var(--pitch));
+    bottom: calc(var(--south) + 3 * var(--pitch));
+  }
+  #mission {
+    top: calc(var(--north) + 147px);
+    max-width: 90vw;
+  }
+  #score {
+    top: calc(var(--north) + 112px);
+  }
+  body:not(.menu) #loadout {
+    left: auto;
+    right: var(--east);
+    top: calc(var(--north) + 82px);
+    max-width: 40vw;
+  }
+  #radar {
+    width: 60px;
+  }
+  #editor {
+    top: 26vh;
+  }
+}
+
+@media (pointer: coarse) and (orientation: portrait) {
+  #slots {
+    max-width: calc((100vw - 12px) / var(--slotScale, 1));
+  }
+}

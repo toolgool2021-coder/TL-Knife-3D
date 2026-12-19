@@ -50,7 +50,11 @@ function patrol(bot, dt, player, walls) {
     const across = Math.abs(rz) >= Math.abs(rx);
     bot.dodge ??= across ? [Math.sign(rx) || 1, 0] : [0, Math.sign(rz) || 1];
     const stride = 0.98 * (1 - T.MathUtils.smoothstep(distance, 0.6, 1.65));
-    const step = new T.Vector3(bot.x + bot.dodge[0] * stride, 1, bot.z + bot.dodge[1] * stride);
+    const step = new T.Vector3(
+      bot.x + bot.dodge[0] * stride,
+      1,
+      bot.z + bot.dodge[1] * stride,
+    );
     if (!walls.some((wall) => wall.distanceToPoint(step) < 0.7)) {
       bot.x = step.x;
       bot.z = step.z;
@@ -142,16 +146,23 @@ function armor() {
       const swing = s * Math.sin(bot.step);
       // Solve a two-link leg towards the stride along the route, keeping the sole level.
       const x = s * 0.075 + side * swing * 0.041;
-      const y = height - 0.09 - 0.116 * activity * Math.max(0, s * Math.cos(bot.step));
+      const y =
+        height - 0.09 - 0.116 * activity * Math.max(0, s * Math.cos(bot.step));
       const z = forward * swing * 0.104;
       const bend = Math.acos(Math.min(1, Math.hypot(x, y, z) / 0.82));
-      hip.rotation.set(-Math.atan2(z, Math.hypot(x, y)) - bend, 0, Math.atan2(x, y), "ZXY");
+      hip.rotation.set(
+        -Math.atan2(z, Math.hypot(x, y)) - bend,
+        0,
+        Math.atan2(x, y),
+        "ZXY",
+      );
       knee.rotation.x = 2 * bend;
       foot.quaternion.copy(hip.quaternion).multiply(knee.quaternion).invert();
       arm.rotation.set(0.19 * swing * forward, 0, s * (0.13 + fall * 0.76));
       elbow.rotation.set(-0.95 - 0.22 * swing, -s * 0.55, 0);
     }
     root.updateMatrixWorld();
+    head.getWorldPosition(bot.helmet);
   }
   return { parts, pose };
 }
@@ -184,9 +195,15 @@ class Sparks {
   }
   burst(point, amount) {
     for (let i = 0; i < amount && this.items.length < 48; i++) {
-      const v = new T.Vector3().randomDirection().multiplyScalar(2 + Math.random() * 5);
+      const v = new T.Vector3()
+        .randomDirection()
+        .multiplyScalar(2 + Math.random() * 5);
       v.y += 2;
-      this.items.push({ p: point.clone(), v, life: 0.22 + Math.random() * 0.22 });
+      this.items.push({
+        p: point.clone(),
+        v,
+        life: 0.22 + Math.random() * 0.22,
+      });
     }
   }
   update(dt) {
@@ -203,8 +220,13 @@ class Sparks {
         continue;
       }
       transform.position.copy(s.p);
-      transform.quaternion.setFromUnitVectors(up, direction.copy(s.v).normalize());
-      transform.scale.set(0.021, 0.13, 0.021).multiplyScalar(Math.min(1, s.life * 6));
+      transform.quaternion.setFromUnitVectors(
+        up,
+        direction.copy(s.v).normalize(),
+      );
+      transform.scale
+        .set(0.021, 0.13, 0.021)
+        .multiplyScalar(Math.min(1, s.life * 6));
       transform.updateMatrix();
       mesh.setColorAt(mesh.count, color.setRGB(1, 2.1 * s.life, s.life * 0.5));
       mesh.setMatrixAt(mesh.count++, transform.matrix);
@@ -217,7 +239,10 @@ class Sparks {
 export class Bots {
   constructor(scene, solids, limit = 89) {
     this.walls = solids.map(({ x, y, z, w, h, d }) =>
-      new T.Box3().setFromCenterAndSize(new T.Vector3(x, y, z), new T.Vector3(w, h, d)),
+      new T.Box3().setFromCenterAndSize(
+        new T.Vector3(x, y, z),
+        new T.Vector3(w, h, d),
+      ),
     );
     this.routes = patrols(this.walls, limit);
     this.rig = armor();
@@ -248,7 +273,11 @@ export class Bots {
     this.shadows = batch(
       scene,
       new T.PlaneGeometry(1.85, 1.3),
-      new T.MeshBasicMaterial({ map: shadowMap(), transparent: true, depthWrite: false }),
+      new T.MeshBasicMaterial({
+        map: shadowMap(),
+        transparent: true,
+        depthWrite: false,
+      }),
       count,
     );
     const arrow = new T.Shape();
@@ -262,7 +291,11 @@ export class Bots {
     this.markers = batch(
       scene,
       new T.ShapeGeometry(arrow),
-      new T.MeshBasicMaterial({ color: 0xff3419, side: T.DoubleSide, toneMapped: false }),
+      new T.MeshBasicMaterial({
+        color: 0xff3419,
+        side: T.DoubleSide,
+        toneMapped: false,
+      }),
       count,
     );
     this.sparks = new Sparks(scene);
@@ -271,6 +304,7 @@ export class Bots {
     this.tint = new T.Color();
     this.bots = Array.from({ length: count }, (_, i) => ({
       route: null,
+      helmet: new T.Vector3(),
       phase: i * 1.29,
       step: i * 0.9,
       hp: 0,
@@ -284,14 +318,18 @@ export class Bots {
     return this.bots.filter((b) => b.hp).map(({ x, z }) => ({ x, z }));
   }
 
-  spawn(bot, p) {
-    // Relocate distant bots only if there is a free route closer to the player.
+  spawn(bot, p, yaw) {
+    // Targets are laid out before practice begins. Replacements must enter from out of sight.
     let next = null,
-      closest = bot.hp ? 47 : Infinity;
+      closest = Infinity;
     for (const r of this.routes) {
       if (r.occupied && r !== bot.route) continue;
       const d = Math.hypot(p.x - r.x, p.z - r.z);
       if (d < 5 || d >= closest) continue;
+      if (bot.route) {
+        const back = (r.x - p.x) * Math.sin(yaw) + (r.z - p.z) * Math.cos(yaw);
+        if (d < 14 + Math.hypot(r.dx, r.dz) || back < 4) continue;
+      }
       next = r;
       closest = d;
     }
@@ -303,18 +341,19 @@ export class Bots {
     bot.age = bot.flash = 0;
   }
 
-  update(dt, { p }) {
+  update(dt, { p, yaw = 0 }) {
     const { armor, shadows, markers, rig, drawn, transform, tint } = this;
     drawn.length = armor.count = markers.count = shadows.count = 0;
     for (const bot of this.bots) {
       bot.age += dt;
       bot.flash = Math.max(0, bot.flash - dt * 6);
-      if (bot.hp ? Math.hypot(bot.x - p.x, bot.z - p.z) > 57 : bot.age >= respawn)
-        this.spawn(bot, p);
+      if (!bot.hp && bot.age >= respawn) this.spawn(bot, p, yaw);
       if (!bot.route || (!bot.hp && bot.age > 0.8)) continue;
       if (bot.hp) patrol(bot, dt, p, this.walls);
       const fall = bot.hp ? 0 : T.MathUtils.smoothstep(bot.age, 0, 0.5);
-      const scale = bot.hp ? 1 : 1 - T.MathUtils.smoothstep(bot.age, 0.55, 0.81);
+      const scale = bot.hp
+        ? 1
+        : 1 - T.MathUtils.smoothstep(bot.age, 0.55, 0.81);
       rig.pose(bot, bot.yaw, fall);
       drawn.push(bot);
       for (const part of rig.parts) {
@@ -339,17 +378,19 @@ export class Bots {
         markers.setMatrixAt(markers.count++, transform.matrix);
       }
     }
-    for (const batch of [armor, shadows, markers]) batch.instanceMatrix.needsUpdate = true;
+    for (const batch of [armor, shadows, markers])
+      batch.instanceMatrix.needsUpdate = true;
     if (armor.instanceColor) armor.instanceColor.needsUpdate = true;
     armor.boundingSphere = null;
     this.sparks.update(dt);
   }
 
-  shoot(camera, melee = false) {
+  shoot(camera, melee = false, direction = null) {
     camera.updateMatrixWorld();
     const raycaster = new T.Raycaster(),
       point = new T.Vector3();
     raycaster.setFromCamera(zero, camera);
+    if (direction) raycaster.ray.direction.copy(direction);
     let limit = melee ? 2.35 : camera.far;
     const impact = new T.Vector3();
     let blocked = false;
@@ -360,18 +401,44 @@ export class Bots {
       impact.copy(hit);
     };
     constrain(raycaster.ray.intersectPlane(floor, point));
-    for (const wall of this.walls) constrain(raycaster.ray.intersectBox(wall, point));
+    for (const wall of this.walls)
+      constrain(raycaster.ray.intersectBox(wall, point));
     raycaster.far = limit;
     // Use the same animated triangles as the renderer, including swinging limbs.
     const n = this.rig.parts.length;
-    for (const { instanceId, point } of raycaster.intersectObject(this.armor)) {
-      const bot = this.drawn[Math.floor(instanceId / n)];
-      if (!bot.hp) continue;
-      const headshot = !melee && this.rig.parts[instanceId % n].head;
+    const nearest = raycaster
+      .intersectObject(this.armor)
+      .find((h) => this.drawn[Math.floor(h.instanceId / n)]?.hp);
+    let bot = nearest && this.drawn[Math.floor(nearest.instanceId / n)];
+    let headshot =
+      !!nearest && !melee && this.rig.parts[nearest.instanceId % n].head;
+    if (nearest) {
+      limit = nearest.distance;
+      impact.copy(nearest.point);
+    }
+    // Thin cap above the bevelled plates. Respect any closer armour or wall.
+    if (!melee) {
+      const cap = new T.Box3(),
+        size = new T.Vector3(0.45, 0.15, 0.44);
+      for (const b of this.drawn) {
+        if (!b.hp) continue;
+        cap
+          .setFromCenterAndSize(b.helmet, size)
+          .translate(new T.Vector3(0, 0.184, 0));
+        if (!raycaster.ray.intersectBox(cap, point)) continue;
+        const d = point.distanceTo(raycaster.ray.origin);
+        if (d >= limit) continue;
+        limit = d;
+        bot = b;
+        headshot = true;
+        impact.copy(point);
+      }
+    }
+    if (bot) {
       bot.hp = melee || headshot ? 0 : bot.hp - 1;
       bot.flash = 1;
       bot.age = 0;
-      this.sparks.burst(point, bot.hp ? 10 : 28);
+      this.sparks.burst(impact, bot.hp ? 10 : 28);
       // Show the impact and hide the marker in the same frame as the muzzle flash.
       this.update(0, { p: camera.position });
       return { hit: true, killed: !bot.hp, headshot };

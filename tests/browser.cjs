@@ -35,6 +35,35 @@ const { mkdirSync } = require("node:fs");
       await page.waitForFunction(
         () => document.querySelector("#name").textContent === "Deagle",
       );
+      if (touch) {
+        await page.tap('[data-tab="settings"]');
+        await page.tap("#editHUD");
+        const button = page.locator('[data-act="duck"]');
+        const dock = await button.boundingBox();
+        await page.mouse.move(
+          dock.x + dock.width / 2,
+          dock.y + dock.height / 2,
+        );
+        await page.mouse.down();
+        await page.mouse.move(478, 241, { steps: 3 });
+        await page.mouse.up();
+        assert.equal(await page.locator("#editTitle").textContent(), "Присед");
+        await page.tap("#canLook");
+        await page.tap("#latch");
+        await page.locator("#controlScale").fill("120");
+        await page.tap("#saveHUD");
+        const saved = await page.evaluate(
+          () => JSON.parse(localStorage.getItem("tl-studio-1")).settings,
+        );
+        assert(
+          saved.toggles.includes("duck") && saved.lookButtons.includes("duck"),
+        );
+        assert.equal(saved.sizes.duck, 120);
+        assert(Math.abs(saved.hud.wide.duck[0] * 740 - 478) < 2);
+        console.log(
+          "HUD drag, scale, latch, look permission and storage passed",
+        );
+      }
       await page.click('[data-tab="shop"]');
       assert.equal(await page.locator("#weapons button").count(), 9);
       await page.click('[data-weapon="m4"]');
@@ -42,7 +71,7 @@ const { mkdirSync } = require("node:fs");
       await page.click('[data-weapon="m4"]');
       assert.equal(await page.locator("#wallet").textContent(), "1250 ОЧК.");
       await page.click('[data-tab="inventory"]');
-      assert.equal(await page.locator("#cards button").count(), 16);
+      assert.equal(await page.locator("#cards button").count(), 20);
       for (const card of await page.locator("#cards button").all()) {
         await card.click();
         assert.equal(
@@ -56,15 +85,39 @@ const { mkdirSync } = require("node:fs");
       await page.waitForFunction(
         () => document.querySelector("#ammo").textContent === "7 / 7",
       );
-      if (touch) await page.tap('[data-act="shoot"]');
-      else {
+      assert(await page.locator('[data-act="aim"]').isDisabled());
+      if (!touch) {
+        await page.mouse.down({ button: "right" });
+        await page.waitForTimeout(400);
+        assert(await page.locator("#scope").isHidden());
+        assert(await page.locator("#dot").isVisible());
+        await page.mouse.up({ button: "right" });
+      }
+      if (touch) {
+        const crouch = page.locator('[data-act="duck"]');
+        const box = await crouch.boundingBox();
+        assert(Math.abs(box.x + box.width / 2 - 478) < 2);
+        await crouch.tap();
+        await page.waitForFunction(
+          () => document.querySelector("#state").textContent === "CROUCH",
+        );
+        await crouch.tap();
+        await page.waitForFunction(
+          () => document.querySelector("#state").textContent === "GROUND",
+        );
+        await page.tap('[data-act="shoot"]');
+      } else {
         await page.mouse.down();
         await page.mouse.up();
       }
       await page.waitForFunction(
         () => document.querySelector("#ammo").textContent === "6 / 7",
       );
-      assert.equal(await page.locator("#kills").textContent(), "1");
+      assert.equal(
+        await page.locator("#kills").textContent(),
+        "0",
+        "the starting lane should be empty",
+      );
       if (touch) await page.tap('[data-act="reload"]');
       else await page.keyboard.press("r");
       await page.waitForFunction(
@@ -109,7 +162,11 @@ const { mkdirSync } = require("node:fs");
           );
         };
         await slot(1, "M4 Vector");
+        await page.mouse.down({ button: "right" });
+        await page.waitForSelector("#scope:not(.optic)", { state: "visible" });
+        await page.mouse.up({ button: "right" });
         await slot(2, "Deagle");
+        await page.waitForSelector("#scope", { state: "hidden" });
         await slot(3, "Butterfly Knife");
         await page.keyboard.press("i");
         await page.locator("#cards button").nth(2).click();

@@ -1,5 +1,7 @@
 import * as T from "./vendor/three.js";
 import { Bots } from "./bots.js";
+import { setupTouch, fullscreenButton } from "./touch.js";
+import { Recoil, cone, applySpread } from "./recoil.js";
 import { Combat, ladder } from "./combat.js";
 import { enableAudio, sound } from "./sound.js";
 import { loadout, pistol, grenades } from "./catalog.js";
@@ -66,7 +68,7 @@ function startGame(renderer) {
         practice = new T.Group();
       root.add(practice);
       const patrols = new Bots(practice, solids, maps[key].limit);
-      practice.shoot = (melee) => patrols.shoot(camera, melee);
+      practice.shoot = (melee, dir) => patrols.shoot(camera, melee, dir);
       cache.set(key, {
         level: root,
         solids,
@@ -93,16 +95,12 @@ function startGame(renderer) {
   const pistolSlot = loadout.indexOf(pistol);
   let lastGun = pistolSlot,
     zoom = 1,
-    touchAim = false,
     scoped = false;
   let lastKnife = 0,
     attackQueued = false,
     reloadQueued = false,
-    cameraKick = 0,
-    recoilX = 0,
+    recoil = new Recoil(),
     shake = 0,
-    burst = 0,
-    lastShot = -5,
     started = false;
   function playSound(event) {
     if (settings.audio) sound(event, game.weapon);
@@ -130,20 +128,8 @@ function startGame(renderer) {
     if (event === "fire" || event === "slash") {
       view.play(event === "fire" ? "Fire" : "Slash");
       if (event === "fire") {
-        burst = game.time - lastShot < 0.21 ? burst + 1 : 0;
-        lastShot = game.time;
-        const recoil =
-          (0.012 + Math.min(110, game.weapon.damage) * 0.00023) *
-          (scoped ? 0.62 : 1) *
-          (player.height < 1.5 ? 0.74 : 1);
-        const pitchDelta = Math.min(
-          0.12 - cameraKick,
-          recoil * (1 + Math.min(0.55, burst * 0.07)),
-        );
-        cameraKick += pitchDelta;
-        camera.rotation.x += pitchDelta;
-        recoilX += recoil * 0.42 * Math.sin(burst * 1.63 + 0.6);
-        shake = Math.max(shake, recoil * 0.48);
+        recoil.impulse(game.weapon, player, scoped, settings.recoil);
+        shake = Math.max(shake, game.weapon.type === "atlas" ? 0.024 : 0.009);
         if (scoped && settings.shake)
           $("lens").animate([{ scale: 1.035 }, { scale: 1 }], {
             duration: 145,
@@ -178,7 +164,7 @@ function startGame(renderer) {
       }
     }
     if (event === "spectate") {
-      touchAim = false;
+      touch.clear();
       attackQueued = reloadQueued = false;
     }
     if (event === "round") {
@@ -216,7 +202,7 @@ function startGame(renderer) {
       select(pistolSlot, true);
       view.pending = null;
       view.swap(loadout[selected]);
-      touchAim = false;
+      touch.clear();
       attackQueued = reloadQueued = false;
       if (game.mode === "bomb") pause("shop");
     }
@@ -230,15 +216,25 @@ function startGame(renderer) {
     sprint = false,
     clock = 0,
     acc = 0,
-    joyX = 0,
-    joyY = 0,
     deltaX = 0,
     deltaY = 0,
     queuedJump = false;
   const held = new Set(),
     touchHeld = new Set();
+  const touch = setupTouch(
+    renderer.domElement,
+    () => active,
+    touchHeld,
+    trigger,
+    look,
+  );
+  fullscreenButton();
   function configure() {
     game.setEnabled(settings.mode !== "practice");
+    if (!settings.recoil) recoil.clear();
+    game.roundSeconds = settings.minutes * 60;
+    if (!game.wave && game.mode === "bomb")
+      game.objective.timer = game.roundSeconds;
     $("score").hidden = !game.enabled;
     $("health").hidden = !game.enabled;
     $("defeat").hidden = !game.dead;
@@ -272,19 +268,24 @@ function startGame(renderer) {
     camera.aspect = innerWidth / innerHeight;
     camera.fov = settings.fov;
     camera.updateProjectionMatrix();
-    $("touch").style.setProperty("--button", settings.button + "px");
+    document.documentElement.style.setProperty(
+      "--button",
+      settings.button + "px",
+    );
+    touch.place();
   }
   const current = () => loadout[selected];
   const slotButtons = [...$("slots").children];
   const grenadesHeld = () => grenades.filter((d) => game.gear.owned(d));
   function resetCamera() {
-    cameraKick = recoilX = shake = burst = 0;
-    lastShot = -5;
+    recoil.clear();
+    shake = 0;
     zoom = 1;
   }
   function select(i, force = false) {
     const d = loadout[i];
-    if (!d || (!force && (game.dead || !game.hp))) return;
+    if (!d || (!force && (game.dead || !game.hp || game.objective.action)))
+      return;
     if (game.mode === "race" && !force) {
       if (i >= pistolSlot) return;
       lastKnife = i;
@@ -297,8 +298,9 @@ function startGame(renderer) {
       }
     }
     if (!force && slotOf(d) !== 3 && !game.gear.owned(d)) return;
+    if (selected !== i) recoil.clear();
     selected = i;
-    touchAim = false;
+    if (mobile) touch.stop("aim", "shoot", "trick", "use");
     if (gun()) lastGun = i;
     if (view.gun?.action === "Reload") view.gun.reset();
     game.equip(d);
@@ -330,13 +332,6 @@ function startGame(renderer) {
       flash("notice", 850);
     }
   }
-  for (const b of slotButtons)
-    b.onpointerdown = (e) => {
-      if (active && mobile) {
-        e.preventDefault();
-        slot(Number(b.dataset.slot));
-      }
-    };
   function fallback() {
     if (game.gear.owned(loadout[lastGun])) select(lastGun);
     else slot(game.gear.slots[1] ? 1 : game.gear.slots[2] ? 2 : 3);
@@ -351,7 +346,7 @@ function startGame(renderer) {
       if (!game.gear.owned(current())) fallback();
     }
     attackQueued = false;
-    touchHeld.delete("shoot");
+    touch.stop("shoot");
   }
   function changeMode() {
     loadMap();
@@ -376,15 +371,13 @@ function startGame(renderer) {
   menu("home");
   function pause(tab = "home") {
     active = false;
-    touchAim = false;
+    touch.clear();
+    $("loadout").hidden = false;
     held.clear();
-    touchHeld.clear();
-    joyX = joyY = 0;
     attackQueued = reloadQueued = queuedJump = false;
     player.jumpBuffer = 0;
     player.jumpHeld = false;
-    lookId = stickId = null;
-    $("stick").firstElementChild.style.transform = "";
+
     if (document.pointerLockElement) document.exitPointerLock();
     $("resume").firstChild.textContent = started ? "Продолжить " : "На арену ";
     menu(tab);
@@ -407,16 +400,18 @@ function startGame(renderer) {
     $("cover").hidden = true;
     document.body.classList.remove("menu");
     $("touch").hidden = !mobile;
+    touch.place();
     if (!mobile) renderer.domElement.requestPointerLock?.()?.catch(() => {});
   }
   $("play").onclick = $("resume").onclick = begin;
-  $("pauseTouch").onclick = () => pause();
+
   function trigger(action) {
     if (action === "pause" || action === "inventory" || action === "shop") {
       pause(action === "pause" ? "home" : action);
       return;
     }
     if (game.dead || !game.hp) return;
+    if (game.objective.action) return;
     if (action === "drop" && game.gear.discard(current())) {
       if (!game.gear.owned(current())) fallback();
     }
@@ -432,21 +427,22 @@ function startGame(renderer) {
     }
     if (action === "run") {
       sprint = !sprint;
-      document
-        .querySelector("[data-act=run]")
-        .classList.toggle("active", sprint);
     }
     if (action === "inspect" || action === "trick")
       gesture(action === "inspect" ? "Inspect" : "Trick");
     if (action === "switch" && game.mode !== "race")
       slotOf(current()) === 3 ? fallback() : slot(3);
-    if (action === "aim" && gun()) touchAim = !touchAim;
+
     if (action === "shoot") attackQueued = true;
     if (action === "reload" && gun()) reloadQueued = true;
     if (action === "jump") queuedJump = true;
     if (action?.startsWith("slot")) slot(Number(action.slice(4)));
   }
   addEventListener("keydown", (e) => {
+    if (touch.editing) {
+      if (e.code === "Escape") touch.finish(false);
+      return;
+    }
     const action = Object.keys(bindings).find((k) => bindings[k] === e.code);
     if (!active) {
       if (
@@ -510,79 +506,8 @@ function startGame(renderer) {
     }
   };
   addEventListener("mouseup", (e) => {
-    if (e.button === 0) touchHeld.delete("shoot");
-    if (e.button === 2) touchHeld.delete("aim");
-  });
-  let lookId = null,
-    stickId = null,
-    lastX = 0,
-    lastY = 0;
-  const screen = renderer.domElement,
-    stick = $("stick");
-  screen.onpointerdown = (e) => {
-    if (active && mobile && lookId === null && e.clientX > innerWidth * 0.35) {
-      lookId = e.pointerId;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      screen.setPointerCapture(lookId);
-    }
-  };
-  screen.onpointermove = (e) => {
-    if (e.pointerId === lookId) {
-      look(e.clientX - lastX, e.clientY - lastY, 0.0045);
-      lastX = e.clientX;
-      lastY = e.clientY;
-    }
-  };
-  screen.onlostpointercapture = (e) => {
-    if (e.pointerId === lookId) lookId = null;
-  };
-  function drag(e) {
-    const r = stick.getBoundingClientRect(),
-      x = (e.clientX - r.left - r.width / 2) / (r.width * 0.4),
-      y = (e.clientY - r.top - r.height / 2) / (r.height * 0.4),
-      k = Math.max(1, Math.hypot(x, y));
-    joyX = x / k;
-    joyY = y / k;
-    stick.firstElementChild.style.transform =
-      "translate(" +
-      joyX * r.width * 0.33 +
-      "px," +
-      joyY * r.height * 0.33 +
-      "px)";
-  }
-  stick.onpointerdown = (e) => {
-    if (stickId !== null) return;
-    stickId = e.pointerId;
-    stick.setPointerCapture(stickId);
-    drag(e);
-  };
-  stick.onpointermove = (e) => {
-    if (stickId === e.pointerId) drag(e);
-  };
-  stick.onlostpointercapture = () => {
-    stickId = null;
-    joyX = joyY = 0;
-    stick.firstElementChild.style.transform = "";
-  };
-  document.querySelectorAll("[data-act]").forEach((b) => {
-    const a = b.dataset.act;
-    b.onpointerdown = (e) => {
-      if (!active) return;
-      b.setPointerCapture(e.pointerId);
-      if (a === "shoot" && lookId === null) {
-        lookId = e.pointerId;
-        lastX = e.clientX;
-        lastY = e.clientY;
-      }
-      touchHeld.add(a);
-      trigger(a);
-    };
-    if (a === "shoot") b.onpointermove = screen.onpointermove;
-    b.onlostpointercapture = (e) => {
-      if (e.pointerId === lookId) lookId = null;
-      touchHeld.delete(a);
-    };
+    if (!mobile && e.button === 0) touchHeld.delete("shoot");
+    if (!mobile && e.button === 2) touchHeld.delete("aim");
   });
   const down = (k) => held.has(bindings[k]) || touchHeld.has(k);
   const ctx = $("radar").getContext("2d");
@@ -603,7 +528,7 @@ function startGame(renderer) {
       if (b.root.visible) {
         if (
           !b.ally &&
-          game.gear.blocks(camera.position, direction.copy(b.p).setY(1.55))
+          !game.canSee(camera.position, direction.copy(b.p).setY(1.55))
         )
           continue;
         ctx.fillStyle = b.ally ? "#53e6fe" : "#ff563e";
@@ -627,7 +552,12 @@ function startGame(renderer) {
         ctx.fillText(site.name, 0, 3.6);
         ctx.restore();
       }
-      if (objective.core.visible) {
+      if (
+        objective.core.visible &&
+        (objective.stage !== "carry" ||
+          objective.attackSide ||
+          game.canSee(camera.position, objective.core.position))
+      ) {
         const p = objective.core.position;
         ctx.fillStyle = "#fff";
         ctx.fillRect(p.x - 2, p.z - 2, 4, 4);
@@ -664,6 +594,7 @@ function startGame(renderer) {
     );
     show("armor", gear.armor ? "⬡ " + gear.armor : "");
     $("dot").hidden =
+      !!o.action ||
       scoped ||
       watching ||
       !!(
@@ -689,7 +620,7 @@ function startGame(renderer) {
         : !gun()
           ? ""
           : game.reload
-            ? "ЗАРЯДКА…"
+            ? game.reload.toFixed(1) + " с"
             : game.ammo + " / " + game.weapon.capacity,
     );
     let mission = "";
@@ -706,8 +637,13 @@ function startGame(renderer) {
     if (o.root.visible)
       mission =
         (watching ? "НАБЛЮДЕНИЕ   ·   " : "") +
-        Math.max(0, Math.ceil(o.timer)) +
-        " с   /   " +
+        [
+          Math.floor(Math.max(0, Math.ceil(o.timer)) / 60),
+          Math.max(0, Math.ceil(o.timer)) % 60,
+        ]
+          .map((n) => String(n).padStart(2, "0"))
+          .join(":") +
+        "   /   " +
         o.hint.replace("{use}", actionKey);
     show("mission", mission);
     $("mission").style.setProperty("--progress", 100 * o.bar + "%");
@@ -725,9 +661,16 @@ function startGame(renderer) {
             (item.d.capacity ? "  /  " + item.ammo : "")
         : "",
     );
+    const performing = gun()
+      ? ["Trick", "Inspect", "Reload"].includes(view.gun?.action)
+      : view.anim?.action.isRunning() &&
+        /Trick|Inspect/.test(view.anim.action.getClip().name);
+    $("loadout").hidden = !!o.action;
     show(
       "buyHint",
       !scoped &&
+        !o.action &&
+        !performing &&
         !race &&
         game.enabled &&
         !game.dead &&
@@ -745,7 +688,12 @@ function startGame(renderer) {
     document.querySelector("[data-act=drop]").hidden =
       race || slotOf(current()) === 3;
     document.querySelector("[data-act=bomb]").hidden = o.carrier !== player;
-    $("slots").hidden = race || watching || !!game.dead || (!mobile && scoped);
+    $("slots").hidden =
+      race ||
+      watching ||
+      !!game.dead ||
+      !!o.action ||
+      (!mobile && (scoped || performing));
     const slots = [
       gear.slots[1],
       gear.slots[2],
@@ -757,14 +705,24 @@ function startGame(renderer) {
       const text = d
         ? (i === 2 ? "Нож" : d.name) + (i === 3 ? " ×" + gear.owned(d) : "")
         : ["Осн.", "Пист.", "Нож", "Гран."][i];
-      const name = label(bindings["slot" + (i + 1)]) + "  " + text;
+      const name =
+        (mobile ? "" : label(bindings["slot" + (i + 1)]) + "  ") + text;
       if (b.textContent !== name) b.textContent = name;
       b.classList.toggle("active", d === current());
       b.classList.toggle("empty", !d);
     });
-    document
-      .querySelector("[data-act=aim]")
-      .classList.toggle("active", touchAim);
+    const aimButton = document.querySelector("[data-act=aim]");
+    aimButton.disabled = !current().sight;
+    aimButton.hidden = aimButton.disabled;
+    document.querySelector("[data-act=reload]").hidden = !gun();
+    document.querySelector("[data-act=switch]").hidden = race;
+    if (!item && !o.interact && touchHeld.has("use")) touch.stop("use");
+    $("ammo").classList.toggle("loading", !!game.reload);
+    if (game.reload)
+      $("ammo").style.setProperty(
+        "--mag",
+        100 * (1 - game.reload / game.weapon.reloadTime) + "%",
+      );
     show("chain", player.hops > 1 ? "BHOP ×" + player.hops : "");
     $("health").style.setProperty("--hp", game.hp + "%");
   }
@@ -777,16 +735,19 @@ function startGame(renderer) {
     const real = Math.max(0, (now - last) / 1000),
       dt = Math.min(0.25, real);
     last = now;
+    const running =
+      sprint ||
+      (mobile && settings.autoSprint && Math.hypot(touch.x, touch.y) > 0.91);
     if (active && !game.dead && game.hp) {
       clock += real;
       acc += dt;
       const input = {
-        forward: Number(down("forward")) - Number(down("back")) - joyY,
-        side: Number(down("right")) - Number(down("left")) + joyX,
+        forward: Number(down("forward")) - Number(down("back")) - touch.y,
+        side: Number(down("right")) - Number(down("left")) + touch.x,
         duck: down("duck"),
         walk: down("walk"),
         jump: down("jump") || queuedJump,
-        run: sprint,
+        run: running,
       };
       while (acc >= 1 / 120) {
         const wasGround = player.ground;
@@ -805,14 +766,13 @@ function startGame(renderer) {
       (player.ground
         ? Math.sin(player.step * 3.1) * Math.min(0.024, speed * 0.0025)
         : 0);
-    cameraKick *= Math.exp(-dt * 6.8);
-    recoilX *= Math.exp(-dt * 8);
-    shake *= Math.exp(-dt * 9);
-    const wobble = () => shake * (Math.random() - 0.5) * settings.shake * 0.02;
+    if (active) recoil.update(dt);
+    shake *= Math.exp(-dt * 10);
+    // Camera roll can't redirect the centre ray, even when jumping or taking damage.
     camera.rotation.set(
-      player.pitch + cameraKick + wobble(),
-      player.yaw + recoilX + wobble(),
-      wobble() * 0.65,
+      player.pitch + recoil.pitch,
+      player.yaw + recoil.yaw,
+      shake * settings.shake * 0.01 * Math.sin(game.time * 67),
     );
     const watching = active && !game.hp && game.mode === "bomb" && !game.dead;
     if (watching) {
@@ -834,15 +794,16 @@ function startGame(renderer) {
       active &&
       !game.dead &&
       !watching &&
-      gun() &&
+      !game.objective.action &&
+      !!current().sight &&
       !game.reload &&
       !view.pending &&
-      (touchAim || (!mobile && down("aim"))) &&
+      down("aim") &&
       (!view.gun?.action || view.gun.action === "Fire");
     zoom = T.MathUtils.damp(zoom, aiming ? game.weapon.zoom : 1, 18, dt);
     scoped = !!aiming;
     if (scoped) {
-      $("scope").classList.toggle("optic", game.weapon.zoom >= 2);
+      $("scope").classList.toggle("optic", game.weapon.sight === "optic");
       show("magnification", "×" + game.weapon.zoom);
     }
     $("scope").hidden = !scoped;
@@ -854,11 +815,12 @@ function startGame(renderer) {
     );
     camera.updateProjectionMatrix();
     const pose = {
+      objectiveAction: active && !game.dead ? game.objective.action : null,
       speed: active ? speed : 0,
       ground: player.ground,
       vY: player.v.y,
       crouch: down("duck"),
-      sprint,
+      sprint: running,
       dx: deltaX,
       dy: deltaY,
       motion: settings.motion,
@@ -904,7 +866,13 @@ function startGame(renderer) {
                 game.attack(
                   gun(),
                   camera.position,
-                  camera.getWorldDirection(direction),
+                  applySpread(
+                    camera.getWorldDirection(direction),
+                    camera.quaternion,
+                    gun()
+                      ? cone(player, game.weapon, scoped, settings.spread)
+                      : 0,
+                  ),
                   practice.visible ? practice : null,
                 )
               )
@@ -930,7 +898,7 @@ function startGame(renderer) {
         ? "AIR"
         : down("duck")
           ? "CROUCH"
-          : sprint
+          : running
             ? "SPRINT"
             : "GROUND";
       $("timer").textContent = [Math.floor(clock / 60), Math.floor(clock) % 60]

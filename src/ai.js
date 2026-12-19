@@ -23,6 +23,16 @@ export function startBot(b, p, ally, time) {
     goal: null,
     mode: "guard",
     birth: time,
+    lane: b.id % 4,
+    stuck: 0,
+    reroute: 0,
+    lastSpot: p.clone(),
+    alertUntil: 0,
+    anchor: null,
+    flank: null,
+    nextPeek: 0,
+    coverUntil: 0,
+    shelter: null,
   });
   b.rig.rotation.y = ally ? Math.PI : 0;
 }
@@ -33,7 +43,19 @@ function perceive(b, g) {
   eye.copy(b.p).y = 1.59;
   const check = (actor, player) => {
     const d = distance(actor.p, b.p);
-    if (d > 43) return;
+    if (d > 36) return;
+    const forward =
+      (Math.sin(b.rig.rotation.y) * (actor.p.x - b.p.x) +
+        Math.cos(b.rig.rotation.y) * (actor.p.z - b.p.z)) /
+      Math.max(d, 0.01);
+    if (
+      d > 7 &&
+      forward < -0.12 &&
+      actor !== b.focus &&
+      b.reaction < 0.1 &&
+      b.alertUntil < g.time
+    )
+      return;
     sight.copy(actor.p).y += player ? actor.height * 0.76 : 1.3;
     if (!g.canSee(eye, sight)) return;
     const rank =
@@ -54,93 +76,206 @@ function perceive(b, g) {
     if (b.focus !== best) b.attack = Math.max(b.attack, 0.44);
     b.seen = best.p.clone();
     b.searchUntil = g.time + 3;
+    // Pass the last confirmed location, never a live track through walls.
+    for (const mate of g.bots) {
+      if (
+        !mate.root.visible ||
+        mate.ally !== b.ally ||
+        mate.focus ||
+        mate === b ||
+        distance(mate.p, b.p) > 24
+      )
+        continue;
+      mate.seen = b.seen.clone();
+      mate.searchUntil = g.time + 2.6;
+      mate.alertUntil = g.time + 1.2;
+    }
   }
   b.focus = best;
 }
 
-function plan(b, g) {
+// Pick a reachable position near an objective. Cover facing a known contact
+// is useful for a retreat, while a guard needs sight of the objective.
+function post(b, g, center, angle, radius) {
+  const near = new T.Vector3(
+    center.x + Math.sin(angle) * radius,
+    0,
+    center.z + Math.cos(angle) * radius,
+  );
+  const field = g.nav.field(center);
+  let pick = near,
+    best = Infinity;
+  for (let i = 0; i < 10; i++) {
+    const a = angle + Math.ceil(i / 2) * 0.52 * (i % 2 ? 1 : -1);
+    const id = g.nav.closest(
+      new T.Vector3(
+        center.x + Math.sin(a) * radius,
+        0,
+        center.z + Math.cos(a) * radius,
+      ),
+    );
+    if (field[id] < 0) continue;
+    const q = g.nav.point(id);
+    const cost =
+      distance(near, q) +
+      (!g.clearPath(eye.copy(q).setY(1.55), sight.copy(center).setY(1.35))
+        ? 12
+        : 0) +
+      (distance(q, center) < 2.8 ? 8 : 0);
+    if (cost < best) {
+      best = cost;
+      pick = q;
+    }
+  }
+  return pick;
+}
+
+function duty(b, g) {
   const o = g.objective,
-    bomb = g.mode === "bomb",
-    attacks = o.isAttacker(b);
-  const hunting = b.seen && b.searchUntil > g.time;
-  const d = b.focus ? distance(b.p, b.focus.p) : Infinity;
-  const slot = b.id % 4;
+    atk = o.isAttacker(b),
+    i = b.lane;
+  const runner =
+    ((o.stage === "drop" && atk) || (o.stage === "defend" && !atk)) &&
+    o.runner === b;
+  const carrier = o.carrier === b;
+  if (runner || carrier) {
+    b.priority = true;
+    b.mode = carrier ? "deliver" : atk ? "retrieve" : "disable";
+    const goal = carrier ? o.destination.position : o.core.position;
+    if (
+      carrier &&
+      b.focus &&
+      distance(b.p, goal) > 6 &&
+      b.hp < 50 &&
+      o.timer > 18 &&
+      g.time > b.nextPeek
+    ) {
+      b.nextPeek = g.time + 7;
+      b.coverUntil = g.time + 1.25;
+    }
+    if (carrier && b.coverUntil > g.time) {
+      b.mode = "regroup";
+      return b.p;
+    }
+    return goal;
+  }
+  const planted = o.stage === "defend",
+    lost = o.stage === "drop";
+  let point =
+    planted || lost
+      ? o.core.position
+      : atk
+        ? o.destination.position
+        : o.sites[i % 2].position;
+  const role = planted
+    ? atk
+      ? "hold"
+      : "retake"
+    : lost
+      ? atk
+        ? "recover"
+        : "deny"
+      : atk
+        ? i === 1
+          ? "escort"
+          : "advance"
+        : "guard";
+  b.mode = role;
+  if (role === "escort" && o.carrier) {
+    point = o.carrier.p;
+    if (distance(b.p, point) < 6 && distance(b.p, point) > 3) return b.p;
+  }
+  const key =
+    role + ":" + Math.round(point.x / 3) + ":" + Math.round(point.z / 3);
+  if (!b.anchor || b.anchorKey !== key) {
+    const angle = atk ? [-1.22, 2.6, 1.1, 0][i] : [2.3, -2.3, -1.1, 1.1][i];
+    b.anchor = post(
+      b,
+      g,
+      point,
+      angle,
+      role === "escort" ? 4.5 : 5 + (i % 2) * 2.3,
+    );
+    b.anchorKey = key;
+  }
+  if (
+    (role === "hold" || role === "guard" || role === "deny") &&
+    distance(b.p, b.anchor) < 1.45
+  ) {
+    b.scan = point;
+    return b.p;
+  }
+  return b.anchor;
+}
+
+function plan(b, g) {
+  const bomb = g.mode === "bomb",
+    slot = b.lane;
   b.priority = false;
-  // Only one teammate at a time handles the objective.
-  if (bomb) {
-    if (o.stage === "drop" && attacks && o.runner === b) {
-      b.mode = "retrieve";
-      b.priority = true;
-      return o.core.position;
-    }
-    if (o.stage === "carry" && o.carrier === b) {
-      b.mode = "deliver";
-      b.priority = true;
-      return o.destination.position;
-    }
-    if (o.stage === "defend" && !attacks && o.runner === b) {
-      b.mode = "disable";
-      b.priority = true;
-      return o.core.position;
-    }
-    if (o.stage === "defend" && !attacks && !b.focus) {
-      b.mode = "retake";
-      return o.site.position;
-    }
+  b.scan = null;
+  const job = bomb ? duty(b, g) : null;
+  if (b.priority) return job;
+  const hunting = b.seen && b.searchUntil > g.time;
+  if (b.shelter && b.coverUntil > g.time) {
+    b.mode = "cover";
+    return b.shelter;
   }
   if (b.focus) {
-    const target = b.focus.p;
-    const dist = Math.max(d, 0.01),
-      dx = (b.p.x - target.x) / dist,
+    const target = b.focus.p,
+      dist = Math.max(distance(b.p, target), 0.01);
+    const dx = (b.p.x - target.x) / dist,
       dz = (b.p.z - target.z) / dist;
-    const side = Math.sin(g.time * 1.71 + slot * 2.1) > 0 ? 1 : -1;
-    const spacing = b.hp < 60 ? 12 : 6 + slot;
-    if (b.hp < 60 && b.attack > 1.2) {
-      const cover = g.cover.find(
+    if (g.time > b.nextPeek && (b.hp < 65 || b.reaction > 0.15)) {
+      b.nextPeek = g.time + 4;
+      const safe = g.cover.filter(
         (c) =>
-          distance(c, b.p) < 7 &&
+          distance(c, b.p) < 8 &&
+          (!bomb || distance(c, job) < 10) &&
           !g.clearPath(sight.copy(target).setY(1.25), eye.copy(c).setY(1.25)),
       );
-      if (cover) {
+      if (safe.length) {
+        b.shelter = safe.sort((a, c) => distance(a, b.p) - distance(c, b.p))[0];
+        b.coverUntil = g.time + 1.7;
         b.mode = "cover";
-        return cover;
+        return b.shelter;
       }
     }
-    b.mode = d > spacing + 2 ? "close" : d < spacing - 2 ? "retreat" : "strafe";
-    // Approach directly from outside the engagement radius. Strafe only
-    // after reaching it, so the group does not weave on the way in.
-    if (b.mode === "close") return target;
+    // Holding an angle or backing up the carrier takes precedence over
+    // pursuing a contact. Never abandon the zone just to chase the player.
+    if (bomb && distance(b.p, job) > 4.2 && dist > 4) return job;
+    const side = Math.sin(g.time * 0.93 + slot * 2.1) > 0 ? 1 : -1;
+    const spacing = b.hp < 55 ? 14 : 8 + slot;
+    const offset = bomb
+      ? Math.max(-1.8, Math.min(2.2, spacing - dist))
+      : spacing - dist;
+    b.mode =
+      dist < spacing - 2 ? "retreat" : dist > spacing + 2 ? "close" : "strafe";
+    const flank =
+      !bomb && dist > spacing + 2 ? (slot % 2 ? 6 : -6) : side * 2.4;
     return new T.Vector3(
-      target.x + dx * spacing + dz * side * 2.3,
+      b.p.x + dx * offset + dz * flank,
       0,
-      target.z + dz * spacing - dx * side * 2.3,
+      b.p.z + dz * offset - dx * flank,
     );
   }
-  if (hunting) {
+  if (hunting && (!bomb || distance(job, b.seen) < 7)) {
     b.mode = "search";
     return b.seen;
   }
-  if (bomb) {
-    if (attacks && o.stage !== "defend") {
-      b.mode = "escort";
-      const follow =
-        o.carrier === g.player ? g.player.p : o.destination.position;
-      return new T.Vector3(
-        follow.x + (slot % 2 ? 2.9 : -2.9),
-        0,
-        follow.z + 2.6 * Math.cos(b.id),
-      );
-    }
-    const point = (o.site || o.sites[slot % 2]).position;
-    b.mode = "guard";
-    return new T.Vector3(
-      point.x + Math.sin(slot * 2.1) * 3.5,
-      0,
-      point.z + Math.cos(slot * 2.1) * 3.5,
+  if (bomb) return job;
+  // Split a wave between side routes, then investigate the last approach.
+  if (!b.flank || g.time > b.nextRoute || distance(b.p, b.flank) < 1.4) {
+    b.flank = post(
+      b,
+      g,
+      g.player.p,
+      slot * 1.65 + g.wave * 0.4,
+      b.age < 8 ? 11 : 4.5,
     );
+    b.nextRoute = g.time + 5;
   }
-  b.mode = "pursue";
-  return g.player.p;
+  b.mode = "patrol";
+  return b.flank;
 }
 
 export function think(b, g, dt) {
@@ -159,13 +294,25 @@ export function think(b, g, dt) {
     const goal = plan(b, g);
     b.goal = goal.clone();
     b.path = g.nav.next(b.p, goal).clone();
+    if (distance(b.p, b.lastSpot) < 0.065 && distance(b.p, goal) > 1.3)
+      b.stuck += 0.18;
+    else b.stuck = 0;
+    b.lastSpot.copy(b.p);
+    if (b.stuck > 0.72) {
+      b.stuck = 0;
+      b.detour = post(b, g, b.p, b.id * 2.4 + g.time, 2.85);
+      b.reroute = g.time + 0.74;
+    }
+    if (b.reroute > g.time) b.path = g.nav.next(b.p, b.detour).clone();
     b.think = 0.14 + 0.019 * (b.id % 4);
   }
   if (b.focus && (b.focus === g.player ? g.hp <= 0 : !b.focus.root.visible))
     b.focus = null;
-  const target = b.focus?.p || b.path;
+  const target = b.focus?.p || b.scan || b.path;
   if (!target) return;
-  const yaw = Math.atan2(target.x - b.p.x, target.z - b.p.z);
+  const yaw =
+    Math.atan2(target.x - b.p.x, target.z - b.p.z) +
+    (b.scan && !b.focus?.p ? Math.sin(g.time * 0.78 + b.id) * 1.12 : 0);
   const diff = yaw - b.rig.rotation.y;
   b.rig.rotation.y +=
     Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-dt * 10));
@@ -175,10 +322,12 @@ export function think(b, g, dt) {
   stride.y = 0;
   const speed =
     g.mode === "bomb"
-      ? b.priority
-        ? 4.85
-        : 3.98
-      : Math.min(5, 2.07 + g.wave * 0.24);
+      ? b.mode === "disable"
+        ? 3.8
+        : b.priority
+          ? 2.32
+          : 2.75
+      : Math.min(4.2, 2.18 + g.wave * 0.19);
   const walk =
     stationary ||
     stride.length() < 0.12 ||
@@ -188,11 +337,24 @@ export function think(b, g, dt) {
   stride.normalize().multiplyScalar(walk);
   // Yield to teammates at corners and keep the player's lane clear.
   for (const actor of [g.player, ...g.bots]) {
-    if (actor === b || (actor.root && !actor.root.visible)) continue;
+    if (
+      actor === b ||
+      (actor.root && !actor.root.visible) ||
+      (actor === g.player && !g.hp)
+    )
+      continue;
     const d = distance(b.p, actor.p);
-    if (d < 1.78 && !stationary) {
+    const clearance =
+      actor === g.player && b.priority
+        ? 1.22
+        : actor === g.player && b.ally
+          ? 3.35
+          : 1.94;
+    if (d < clearance && !stationary) {
       const push =
-        ((1.78 - d) * (actor === g.player ? 2 : 1)) / Math.max(0.08, d);
+        ((clearance - d) *
+          (actor === g.player ? 1.65 : b.priority ? 0.24 : 1)) /
+        Math.max(0.08, d);
       stride.x += (b.p.x - actor.p.x) * push;
       stride.z += (b.p.z - actor.p.z) * push;
     }
@@ -227,7 +389,7 @@ export function think(b, g, dt) {
     .multiplyScalar(g.mode === "bomb" ? 19 : Math.min(15, 10 + g.wave * 0.51));
   b.attack =
     g.mode === "bomb"
-      ? 1.26 + 0.52 * Math.random()
+      ? 1.83 + 0.77 * Math.random()
       : Math.max(1.37, 2.72 - g.wave * 0.12) + 0.43 * Math.random();
   g.emit("bolt");
 }

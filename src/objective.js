@@ -1,5 +1,6 @@
 import * as T from "./vendor/three.js";
-import { group, mesh, mat } from "./models.js";
+import { relay } from "./relay.js";
+import { group, mesh } from "./models.js";
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const percent = (f) => Math.min(100, Math.floor(100 * f)) + "%";
@@ -47,26 +48,24 @@ export class Objective {
       }
       return pad;
     });
-    this.core = group(this.root);
-    mesh(this.core, new T.OctahedronGeometry(0.362), mat("#202a44", 0.25, 0.8));
-    mesh(
-      this.core,
-      new T.OctahedronGeometry(0.392),
-      glow(0xffca40),
-    ).material.wireframe = true;
+    this.device = relay(this.root);
+    this.core = this.device.root;
     this.ring = mesh(
-      this.core,
-      new T.TorusGeometry(0.41, 0.044, 8, 24),
-      glow(0xffb52c),
+      this.root,
+      new T.RingGeometry(0.82, 0.88, 44),
+      glow(0xff4e2e),
     );
-    this.ring.rotation.x = Math.PI / 2;
+    this.ring.rotation.x = -Math.PI / 2;
     this.reset(false);
   }
   reset(enabled, game) {
     this.root.visible = enabled;
     this.core.visible = false;
     this.core.scale.setScalar(1);
-    this.ring.material.color.setHex(0xffb52c);
+    this.ring.visible = false;
+    this.core.rotation.set(0, 0, 0);
+    this.device.display(42, 0, "idle");
+    this.action = null;
     this.stage = enabled ? "carry" : "off";
     this.attackSide = !enabled || game.round % 2 === 1;
     this.player = game?.player;
@@ -78,7 +77,9 @@ export class Objective {
         : game.bots[0]
       : null;
     this.runner = this.defuser = this.site = null;
-    this.timer = 85;
+    this.timer = game?.roundSeconds ?? 360;
+    this.plantTime = 2.8;
+    this.fuse = 42;
     this.progress = this.disarm = this.delay = this.bar = this.beep = 0;
     this.hint = "";
     this.interact = false;
@@ -89,6 +90,7 @@ export class Objective {
   drop(actor) {
     if (this.stage !== "carry" || this.carrier !== actor) return false;
     this.stage = "drop";
+    this.action = null;
     this.carrier = null;
     this.progress = 0;
     const nav = this.nav;
@@ -115,14 +117,27 @@ export class Objective {
     this.timer -= dt;
     this.bar = 0;
     this.interact = false;
-    this.core.rotation.y = time * 2.2;
+    this.action = null;
+    if (this.stage !== "defend") this.core.rotation.y = time * 1.55;
+    if (this.stage === "carry" && this.carrier === player) {
+      const closest = this.sites.reduce((a, b) =>
+        distance(a.position, player.p) < distance(b.position, player.p) ? a : b,
+      );
+      if (
+        distance(closest.position, player.p) + 3 <
+        distance(this.destination.position, player.p)
+      )
+        this.destination = closest;
+    }
     const near = (actor, p, r) =>
       !!actor && !actor.stun && actor.p.y < 0.48 && distance(actor.p, p) < r;
     const operating = use && g.hp > 0 && player.ground && player.speed < 0.45;
+    const reachable = (actor) =>
+      !!actor && g.clearPath(actor.p.clone().setY(1.1), pos);
     if (this.timer <= 0) {
       if (this.stage === "defend") {
         g.gear.blast(pos, "core");
-        this.core.visible = false;
+        this.core.visible = this.ring.visible = false;
         return finish(true, "Взрыв на точке " + this.site.name);
       }
       return finish(false, "Время вышло");
@@ -146,7 +161,11 @@ export class Objective {
     if (this.stage === "drop") {
       this.delay -= dt;
       pos.y = 0.62 + Math.sin(time * 3) * 0.12;
-      const canTake = g.hp > 0 && this.attackSide && near(player, pos, 2);
+      const canTake =
+        g.hp > 0 &&
+        this.attackSide &&
+        near(player, pos, 2) &&
+        reachable(player);
       this.interact = canTake;
       this.hint = this.attackSide
         ? canTake
@@ -157,10 +176,12 @@ export class Objective {
         const actor =
           canTake && use
             ? player
-            : near(this.runner, pos, 1.72)
+            : near(this.runner, pos, 1.72) && reachable(this.runner)
               ? this.runner
               : null;
         if (actor) {
+          this.core.visible = actor !== player;
+          this.interact = false;
           this.carrier = actor;
           this.runner = null;
           this.stage = "carry";
@@ -181,10 +202,16 @@ export class Objective {
         (human ? operating : distance(this.carrier.p, point.position) < 1.22)
           ? this.progress + dt
           : 0;
-      this.bar = this.progress / 1.5;
+      this.bar = this.progress / this.plantTime;
+      if (human && this.progress > 0) {
+        this.action = { seconds: this.fuse, ratio: this.bar, defusing: false };
+        if (this.progress === dt) g.emit("startUse");
+      }
       this.hint = human
         ? point
-          ? "Стойте и держите {use} · " + percent(this.bar)
+          ? this.progress > 0
+            ? "Установка на " + point.name + " · " + percent(this.bar)
+            : "Остановитесь и удерживайте {use} · Установить на " + point.name
           : "Бомба у вас   ·   " +
             this.sites
               .map(
@@ -198,17 +225,26 @@ export class Objective {
         : this.attackSide
           ? "Прикройте союзника с бомбой"
           : "Защищайте A и B";
-      if (this.progress >= 1.5) {
+      if (this.progress >= this.plantTime) {
+        // Leave the device where the carrier stopped, including off-centre plants.
+        pos.copy(this.carrier.p);
+        pos.y = 0.24;
+        this.core.rotation.set(-Math.PI / 2, this.carrier.yaw || 0, 0, "YXZ");
+        this.ring.position.copy(pos).setY(0.057);
+        this.ring.visible = true;
+        this.device.display(this.fuse, 1, "armed");
+        this.action = null;
+        this.interact = false;
         this.progress = 0;
         this.stage = "defend";
         this.site = point;
         this.carrier = null;
-        this.timer = 24;
+        this.timer = this.fuse;
         this.bar = 0;
         this.core.visible = true;
-        pos.copy(point.position);
-        pos.y = 0.46;
-        this.ring.material.color.setHex(0xff3820);
+        this.hint = this.attackSide
+          ? "Удерживайте " + point.name
+          : "Обезвредьте бомбу на " + point.name;
         g.emit("armed", point.name);
       }
     } else if (this.stage === "defend") {
@@ -217,21 +253,38 @@ export class Objective {
         this.beep = Math.min(1, 0.18 + this.timer / 18);
         g.emit("tick");
       }
-      this.core.scale.setScalar(1 + 0.15 * Math.sin(time * 10));
-      const canUse = !this.attackSide && g.hp > 0 && near(player, pos, 2.18);
+      this.device.display(this.timer, this.timer / this.fuse, "armed");
+      this.ring.scale.setScalar(
+        1.35 + 0.38 * Math.sin(time * (this.timer < 10 ? 11 : 6)),
+      );
+      const canUse =
+        !this.attackSide &&
+        g.hp > 0 &&
+        near(player, pos, 2.18) &&
+        reachable(player);
       this.interact = canUse;
       const actor =
         canUse && operating
           ? player
-          : near(this.runner, pos, 1.65)
+          : near(this.runner, pos, 1.65) && reachable(this.runner)
             ? this.runner
             : null;
       if (actor !== this.defuser) this.disarm = 0;
       this.defuser = actor;
       if (actor) this.disarm += dt;
-      this.bar = this.disarm / (actor === player && g.gear.kit ? 1.8 : 3.6);
+      this.bar = this.disarm / (actor === player && g.gear.kit ? 2.8 : 5.6);
+      if (actor === player) {
+        this.action = { seconds: this.timer, ratio: this.bar, defusing: true };
+        if (this.disarm === dt) g.emit("startUse");
+      }
       this.hint = actor
-        ? "Обезвреживание · " + percent(this.bar)
+        ? (actor === player
+            ? "Обезвреживание"
+            : actor.ally
+              ? "Союзник обезвреживает"
+              : "Противник обезвреживает") +
+          " · " +
+          percent(this.bar)
         : this.attackSide
           ? "Удерживайте " + this.site.name
           : canUse

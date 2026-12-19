@@ -43,7 +43,7 @@ function rivet(g, x, y, z) {
   o.rotation.x = Math.PI / 2;
   o.position.set(x, y, z);
 }
-function blade(g, stations) {
+function blade(g, stations, finish = steel) {
   const vertices = [],
     indices = [],
     geo = new T.BufferGeometry();
@@ -70,8 +70,8 @@ function blade(g, stations) {
   const flat = geo.toNonIndexed();
   flat.computeVertexNormals();
   geo.dispose();
-  steel.side = edge.side = T.DoubleSide;
-  mesh(g, flat, [steel, edge]);
+  finish.side = edge.side = T.DoubleSide;
+  mesh(g, flat, [finish, edge]);
 }
 function bayonetDisplay(body, pivot) {
   const finish = mat("#646e70", 0.31, 0.82),
@@ -196,7 +196,79 @@ export function weapon(parent, d) {
     bayonetDisplay(body, pivot);
     return { prop, body, pivot, arms };
   }
-  blade(pivot, d.stations);
+  const anodized = ["tanto", "harpoon", "crescent", "kite"].includes(t);
+  if (anodized) {
+    const finish = mat(d.color, 0.2, 0.68);
+    finish.emissive.set(d.color).multiplyScalar(0.135);
+    blade(pivot, d.stations, finish);
+    const inlay = new T.MeshBasicMaterial({ color: d.color });
+    const guard = t === "kite" ? 0.164 : t === "tanto" ? 0.116 : 0.094;
+    plate(
+      body,
+      [
+        [0.169, -guard],
+        [0.245, -guard * 0.82],
+        [0.26, 0.084],
+        [0.208, guard],
+        [0.175, 0.068],
+      ],
+      0.121,
+      hardware,
+    );
+    for (let j = 0; j < 5; j++) {
+      const x = -0.175 + j * 0.062;
+      plate(
+        body,
+        [
+          [x, -0.048],
+          [x + 0.03, -0.054],
+          [x + 0.061, 0.055],
+          [x + 0.03, 0.054],
+        ],
+        0.11,
+        hardware,
+      );
+    }
+    for (const side of [-1, 1]) {
+      const badge = plate(
+        body,
+        [
+          [0.176, 0.007],
+          [0.21, 0.042],
+          [0.239, 0],
+          [0.21, -0.035],
+        ],
+        0.004,
+        inlay,
+      );
+      badge.position.z = side * 0.072;
+    }
+    if (t === "crescent") ring(body, -0.322, -0.006, 0.059, pin);
+    if (t === "harpoon") ring(body, 0.222, 0.12, 0.044, hardware);
+    if (t === "kite")
+      plate(
+        body,
+        [
+          [-0.24, 0.066],
+          [-0.392, 0],
+          [-0.24, -0.057],
+        ],
+        0.062,
+        finish,
+      );
+    if (t === "tanto")
+      plate(
+        body,
+        [
+          [-0.287, 0.079],
+          [-0.324, 0.074],
+          [-0.318, -0.074],
+          [-0.256, -0.083],
+        ],
+        0.105,
+        pin,
+      );
+  } else blade(pivot, d.stations);
   if (t === "butterfly") {
     for (const side of [-1, 1]) {
       const h = group(pivot, 0, side * 0.031, side * 0.019);
@@ -411,7 +483,7 @@ export function weapon(parent, d) {
     );
     if (hooked) ring(body, -0.27, 0.115, 0.091, t === "talon" ? pin : hardware);
     if (!holed) {
-      rivet(body, -0.19, hooked ? .067 : tail, 0.056);
+      rivet(body, -0.19, hooked ? 0.067 : tail, 0.056);
       rivet(body, 0.19, 0.005, 0.056);
     }
     if (["bayonet", "bowie", "classic", "stiletto", "huntsman"].includes(t)) {

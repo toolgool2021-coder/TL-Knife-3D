@@ -16,6 +16,7 @@ export class Player {
     this.height = 1.78;
     this.wish = new Vector3();
     this.speed = 0;
+    this.crouching = false;
     this.hops = 0;
     this.jumpBuffer = 0;
     this.jumpHeld = false;
@@ -38,6 +39,7 @@ export class Player {
   }
   tick(dt, input) {
     const { v, p } = this;
+    this.crouching = !!input.duck || this.blocked(p.x, p.y, p.z, 1.78);
     const target = input.duck ? 1.12 : 1.78,
       next = MathUtils.damp(this.height, target, 15, dt);
     if (next < this.height || !this.blocked(p.x, p.y, p.z, next))
@@ -73,7 +75,8 @@ export class Player {
           : 0;
       // A first hop from rest has a short launch impulse. Chain steering
       // and the analog speed cap are applied by the air controller below.
-      if (this.hops===1 && this.speed<1) v.addScaledVector(dir,6.65*magnitude);
+      if (this.hops === 1 && this.speed < 1)
+        v.addScaledVector(dir, 6.65 * magnitude);
       v.y = 7.35;
       this.ground = false;
     }

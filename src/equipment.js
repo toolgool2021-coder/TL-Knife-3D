@@ -61,6 +61,50 @@ export function itemModel(d) {
   }
   return models.get(d).clone();
 }
+// A pickup has no animated parts. Bake the detail meshes into a shared,
+// vertex-coloured buffer per item type. Only its outer transform changes.
+const groundModels = new Map(),
+  groundMaterial = mat("#ffffff", 0.45, 0.35);
+groundMaterial.vertexColors = true;
+function groundItem(d) {
+  if (!groundModels.has(d)) {
+    const model = itemModel(d);
+    model.updateMatrixWorld(true);
+    const pos = [],
+      norm = [],
+      rgb = [],
+      point = new T.Vector3(),
+      matrix = new T.Matrix3();
+    model.traverse((child) => {
+      if (!child.isMesh) return;
+      const { attributes, index } = child.geometry;
+      const { color } = child.material;
+      matrix.getNormalMatrix(child.matrixWorld);
+      for (let i = 0; i < (index || attributes.position).count; i++) {
+        const j = index ? index.getX(i) : i;
+        point
+          .fromBufferAttribute(attributes.position, j)
+          .applyMatrix4(child.matrixWorld);
+        pos.push(point.x, point.y, point.z);
+        point
+          .fromBufferAttribute(attributes.normal, j)
+          .applyNormalMatrix(matrix);
+        norm.push(point.x, point.y, point.z);
+        rgb.push(color.r, color.g, color.b);
+      }
+    });
+    const geometry = new T.BufferGeometry();
+    for (const [name, array] of [
+      ["position", pos],
+      ["normal", norm],
+      ["color", rgb],
+    ])
+      geometry.setAttribute(name, new T.Float32BufferAttribute(array, 3));
+    groundModels.set(d, geometry);
+  }
+  return new T.Mesh(groundModels.get(d), groundMaterial);
+}
+export const groundLimit = 24;
 export const slotOf = (d) =>
   d?.grenade ? 4 : d === pistol ? 2 : d?.capacity ? 1 : 3;
 export class Equipment {
@@ -135,7 +179,8 @@ export class Equipment {
     return true;
   }
   spawn(d, pos, ammo = d.capacity) {
-    if (this.items.length >= 24) this.root.remove(this.items.shift().root);
+    if (this.items.length >= groundLimit)
+      this.root.remove(this.items.shift().root);
     let floor = 0;
     for (const box of this.g.boxes) {
       if (
@@ -148,7 +193,7 @@ export class Equipment {
         floor = Math.max(floor, box.max.y);
     }
     const root = group(this.root, pos.x, floor + 0.05, pos.z);
-    const model = itemModel(d);
+    const model = groundItem(d);
     root.add(model);
     if (d.grenade) model.scale.setScalar(1.53);
     if (!markers.has(d)) markers.set(d, glow(d.color));
@@ -169,8 +214,11 @@ export class Equipment {
       dist = 2.38;
     if (!g.hp || g.dead) return;
     const from = p.p.clone().add(v(0, 0.42, 0));
+    const to = v();
     for (const item of this.items) {
-      const to = item.root.position.clone().add(v(0, 0.39, 0));
+      if (item.root.position.distanceToSquared(p.p) > 9) continue;
+      to.copy(item.root.position);
+      to.y += 0.39;
       const d = from.distanceTo(to);
       if (
         d >= dist ||
@@ -281,9 +329,17 @@ export class Equipment {
   update(dt) {
     this.buyRemaining = Math.max(0, this.buyRemaining - dt);
     this.lastThrow = Math.max(0, this.lastThrow - dt);
-    for (const item of this.items) {
-      item.model.rotation.y = this.g.time * 1.44;
-      item.model.position.y = 0.37 + 0.061 * Math.sin(this.g.time * 3);
+    if (this.lastDisplayTime !== this.g.time) {
+      this.lastDisplayTime = this.g.time;
+      const height = 0.37 + 0.061 * Math.sin(this.g.time * 3);
+      for (const item of this.items) {
+        const squared = item.root.position.distanceToSquared(this.g.player.p);
+        item.root.visible = squared < 42 * 42;
+        item.model.visible = squared < 26 * 26;
+        if (!item.model.visible) continue;
+        item.model.rotation.y = this.g.time * 1.44;
+        item.model.position.y = height;
+      }
     }
     for (let i = this.flying.length - 1; i >= 0; i--) {
       const { velocity, model, d } = this.flying[i],

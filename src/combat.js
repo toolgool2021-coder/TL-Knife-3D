@@ -1,11 +1,11 @@
-import { Box3, Ray, Vector3 } from "./vendor/three.js";
+import { Box3, Ray, Vector3, Matrix4 } from "./vendor/three.js";
 import { drone, bolt, Sparks } from "./drones.js";
-import { RELOAD } from "./deagle.js";
 
 import { maps } from "./arenas.js";
 import { Navigation } from "./navigation.js";
 import { Equipment } from "./equipment.js";
-import { startBot, think } from "./ai.js";
+import { deploy } from "./spawn.js";
+import { think } from "./ai.js";
 import { Player } from "./player.js";
 
 import { firearms, pistol } from "./catalog.js";
@@ -16,7 +16,9 @@ const step = vec(),
   offset = vec(),
   hit = vec(),
   bounds = new Box3();
-const head = vec(0.7, 0.56, 0.68),
+const localRay = new Ray(),
+  inverse = new Matrix4();
+const head = vec(0.74, 0.65, 0.74),
   body = vec(1.17, 1.03, 0.76);
 
 export class Combat {
@@ -45,6 +47,8 @@ export class Combat {
     this.fx = new Sparks(scene);
     this.time = 0;
     this.mode = "waves";
+    this.roundSeconds = 360;
+    this.winTarget = 5;
     this.weapon = pistol;
     this.objective = new Objective(scene, map);
     this.gear = new Equipment(scene, this);
@@ -96,7 +100,7 @@ export class Combat {
     if (this.dead) return;
     if (this.mode === "bomb") {
       this.score[win ? 0 : 1]++;
-      this.matchOver = this.score.some((n) => n >= 3);
+      this.matchOver = this.score.some((n) => n >= this.winTarget);
     }
     this.dead = this.matchOver ? 5 : win ? 3 : 2.2;
     this.roundWon = win;
@@ -153,79 +157,14 @@ export class Combat {
         (b.p.x - x) ** 2 + (b.p.z - z) ** 2 < 1.84,
     );
   }
-  spawn(b, x, z, ally = false) {
-    const pos = vec(x, 0, z),
-      field = this.nav.field(this.player.p);
-    for (let i = 0; i < 72; i++) {
-      const r = Math.sqrt(i) * 1.55;
-      const candidate = vec(
-        x + Math.cos(i * 2.4) * r,
-        0,
-        z + Math.sin(i * 2.4) * r,
-      );
-      const id = this.nav.closest(candidate);
-      if (field[id] < 0) continue;
-      pos.copy(i === 0 && this.open(x, z, b) ? candidate : this.nav.point(id));
-      if (
-        !this.open(pos.x, pos.z, b) ||
-        pos.distanceTo(this.player.p) < (ally ? 1.8 : 5.9)
-      )
-        continue;
-      startBot(b, pos, ally, this.time);
-      b.rig.rotation.y =
-        Math.atan2(this.player.p.x - pos.x, this.player.p.z - pos.z) +
-        (ally ? Math.PI : 0);
-      if (!ally) this.alive++;
-      this.fx.burst(pos.clone().setY(0.94), 9, true);
-      return true;
-    }
-    return false;
-  }
   teams() {
+    if (!deploy(this, 7, true)) return;
     this.wave = this.round;
-    for (const b of this.bots) {
-      const ally = b.id >= 4;
-      const [x, z] =
-        ally === this.objective.attackSide ? this.map.base : this.map.defense;
-      const i = b.id % 4;
-      this.spawn(
-        b,
-        x + [2.6, -2.6, 5.2, 0][i],
-        z + (i === 3 ? 0 : 2.45) * (z > 0 ? -1 : 1),
-        ally,
-      );
-    }
     this.emit("round", this.round);
   }
   nextWave() {
     const n = Math.min(7, 3 + Math.floor((this.wave + 1) / 2));
-    const p = this.player.p,
-      eye = p.clone().add(vec(0, this.player.height, 0));
-    for (const b of this.bots.slice(0, n)) {
-      if (!this.wave) {
-        this.spawn(
-          b,
-          ...[
-            [0, 17],
-            [6, 19],
-            [-3.4, 14],
-          ][b.id],
-        );
-        continue;
-      }
-      const angle = b.id * 2.4 + this.wave;
-      for (let i = 0; i < 24; i++) {
-        const a = angle + i * 0.54,
-          dist = 15 + (i % 8);
-        const q = this.nav.point(
-          this.nav.closest(
-            vec(p.x + Math.cos(a) * dist, 0, p.z + Math.sin(a) * dist),
-          ),
-        );
-        if (i < 15 && this.canSee(eye, q.clone().setY(1.6))) continue;
-        if (this.spawn(b, q.x, q.z)) break;
-      }
-    }
+    deploy(this, n);
     if (!this.alive) {
       this.wait = 0.5;
       return;
@@ -246,7 +185,7 @@ export class Combat {
       this.cooldown > 0
     )
       return false;
-    this.reload = RELOAD;
+    this.reload = this.weapon.reloadTime;
     this.emit("reload");
     return true;
   }
@@ -267,7 +206,7 @@ export class Combat {
     this.cooldown = gun ? this.weapon.interval : 0.407;
     this.emit(gun ? "fire" : "slash");
     if (practice) {
-      const { hit, killed, headshot } = practice.shoot(!gun);
+      const { hit, killed, headshot } = practice.shoot(!gun, direction);
       if (killed) this.kills++;
       if (hit) this.emit(killed ? (headshot ? "critical" : "kill") : "hit");
       return true;
@@ -280,15 +219,20 @@ export class Combat {
       critical = false;
     for (const b of this.bots) {
       if (!b.root.visible || b.ally) continue;
+      // The torso pitches on every step and hit. Test in its local frame,
+      // including the raised helmet crown, with the same distance to cover.
+      b.body.updateWorldMatrix(true, false);
+      localRay
+        .copy(ray)
+        .applyMatrix4(inverse.copy(b.body.matrixWorld).invert());
       for (const high of [true, false]) {
-        offset.copy(b.p);
-        offset.y = b.rig.position.y + (high ? 1.785 : 1.004);
+        offset.set(0, high ? 1.831 : 1.004, 0);
         bounds.setFromCenterAndSize(offset, high ? head : body);
         if (!gun) bounds.expandByScalar(0.16);
         if (shotgun && !high)
           bounds.expandByScalar(Math.min(0.57, 0.041 * b.p.distanceTo(origin)));
-        if (!ray.intersectBox(bounds, hit)) continue;
-        const d = origin.distanceTo(hit);
+        if (!localRay.intersectBox(bounds, hit)) continue;
+        const d = localRay.origin.distanceTo(hit);
         if (d < distance) {
           distance = d;
           critical = high;
@@ -326,7 +270,7 @@ export class Combat {
         this.cash = Math.min(6000, this.cash + 150);
         if (this.mode === "race") this.advance = 0.22;
       }
-      if (!b.ally && !--this.alive) this.wait = 2.1;
+      if (!b.ally && !--this.alive) this.wait = 4;
     }
     if (credit) this.emit(!kill ? "hit" : critical ? "critical" : "kill");
   }
@@ -369,8 +313,8 @@ export class Combat {
     this.ray.at(distance, o.p);
     if (victim || distance < length || o.age > 5) {
       o.root.visible = false;
-      if (victim === this.player) this.hurt(14);
-      else if (victim) this.damageBot(victim, 22, false, false, o.p);
+      if (victim === this.player) this.hurt(this.mode === "bomb" ? 10 : 12);
+      else if (victim) this.damageBot(victim, 12, false, false, o.p);
       else this.fx.burst(o.p, 5);
     }
   }
@@ -388,7 +332,17 @@ export class Combat {
     }
     this.cooldown = Math.max(0, this.cooldown - dt);
     if (this.reload) {
+      const before = this.reload;
       this.reload = Math.max(0, this.reload - dt);
+      for (const [at, cue] of [
+        [0.18, "magOut"],
+        [0.49, "toss"],
+        [0.72, "magIn"],
+        [0.826, "rack"],
+      ]) {
+        const marker = this.weapon.reloadTime * (1 - at);
+        if (before > marker && this.reload <= marker) this.emit(cue);
+      }
       if (!this.reload) this.ammo = this.weapon.capacity;
     }
     if (gun && !this.ammo) this.beginReload();
@@ -399,7 +353,10 @@ export class Combat {
     }
     if (this.enabled) {
       if (this.mode === "bomb") {
-        if (!this.wave) this.teams();
+        if (!this.wave) {
+          this.teams();
+          if (!this.wave) return;
+        }
       } else if (!this.alive && (this.wait -= dt) <= 0) this.nextWave();
     }
     // Keep projectiles and AI independent of the rendering frame rate.

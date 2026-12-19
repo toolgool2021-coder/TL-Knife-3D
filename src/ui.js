@@ -55,14 +55,23 @@ try {
 } catch {}
 export const settings = {
   quality: mobile ? "low" : "high",
-  fov: 77,
-  weaponFov: 54,
+  fov: mobile ? 87 : 77,
+  weaponFov: mobile ? 61 : 54,
   sensitivity: 100,
   button: 51,
+  floating: true,
+  autoSprint: true,
+  lookButtons: ["shoot", "aim", "jump"],
+  toggles: ["aim"],
+  hud: {},
+  sizes: {},
+  spread: 0,
   motion: !matchMedia("(prefers-reduced-motion: reduce)").matches,
   mode: "waves",
   map: "dust",
-  shake: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 75,
+  shake: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 35,
+  minutes: 6,
+  recoil: 45,
   patrols: true,
   solar: true,
   audio: true,
@@ -77,7 +86,7 @@ for (const key of Object.keys(defaults)) {
   if (conflict) bindings[conflict] = bindings[key];
   bindings[key] = code;
 }
-function save() {
+export function save() {
   try {
     localStorage.setItem("tl-studio-1", JSON.stringify({ settings, bindings }));
   } catch {}
@@ -111,7 +120,7 @@ export function menu(tab) {
   $("hint").replaceChildren();
   if (mobile)
     $("hint").textContent =
-      "Удерживай прыжок для банихопа. Веди пальцем справа для обзора.";
+      "Слева — движение, справа — обзор. Удерживай прыжок для банихопа. Настрой кнопки в редакторе HUD.";
   else
     for (const [key, title] of [
       ["ЛКМ", "Атака"],
@@ -234,12 +243,21 @@ export function setupUI(select, apply, modeChange, getGame) {
     ["patrols", "Мишени в тренировке"],
     ["audio", "Звуковые эффекты"],
     ["quality", "Графика", ["low", "medium", "high"]],
-    ["fov", "Угол обзора", 60, 105],
-    ["weaponFov", "Угол обзора рук", 45, 68],
+    ["fov", "Обзор мира, °", 60, 115],
+    ["weaponFov", "Обзор рук, °", 45, 80],
     ["sensitivity", "Чувствительность", 30, 220],
-    ["button", "Размер кнопок", 38, 65],
+    ...(mobile
+      ? [
+          ["button", "Размер кнопок", 38, 72],
+          ["floating", "Плавающий джойстик"],
+          ["autoSprint", "Бег при полном отклонении"],
+        ]
+      : []),
     ["motion", "Анимации и световые следы"],
+    ["spread", "Разброс, %", 0, 100],
+    ["recoil", "Отдача прицела, %", 0, 100],
     ["shake", "Тряска камеры", 0, 100],
+    ["minutes", "Лимит раунда с бомбой, мин", 2, 10],
   ];
   for (const [key, title, min, max] of options) {
     const row = document.createElement("label");
@@ -247,6 +265,7 @@ export function setupUI(select, apply, modeChange, getGame) {
     const input = document.createElement(
       Array.isArray(min) ? "select" : "input",
     );
+    input.id = "option-" + key;
     const out = document.createElement("output");
     if (Array.isArray(min)) {
       min.forEach((v, i) =>
@@ -329,7 +348,7 @@ const modes = {
   ],
   bomb: [
     "Операция  /  Бомба",
-    "4 на 4 до трёх побед. Стороны меняются каждый раунд. Удерживай кнопку действия на A или B для установки или обезвреживания.",
+    "4 на 4 до пяти побед. Стороны меняются каждый раунд. Удерживай кнопку действия на A или B для установки или обезвреживания.",
   ],
 };
 if (!Object.hasOwn(modes, settings.mode)) settings.mode = "waves";
@@ -347,7 +366,7 @@ function setupShop(select) {
       price = document.createElement("span");
     title.textContent = d.name;
     meta.textContent = gun
-      ? d.category + " · " + d.capacity + " / ×" + d.zoom
+      ? d.category + " · " + d.capacity + (d.sight ? " / ×" + d.zoom : "")
       : d.finish;
     b.append(title);
     if (gun) b.append(previewWeapon(d));

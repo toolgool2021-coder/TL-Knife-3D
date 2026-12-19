@@ -28,6 +28,31 @@ export class Ribbon {
     );
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
+    this.tint("#47dfff");
+    // A single draw call for tiny light streaks shed by the tip.
+    this.flakes = new T.InstancedMesh(
+      new T.OctahedronGeometry(1),
+      new T.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0.83,
+        blending: T.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+      20,
+    );
+    this.flakes.frustumCulled = false;
+    this.flakes.count = 0;
+    this.point = new T.Object3D();
+    scene.add(this.flakes);
+  }
+  tint(color) {
+    this.hue = new T.Color(color).lerp(new T.Color(0xffffff), 0.12);
+    this.hue.multiplyScalar(1 / Math.max(this.hue.r, this.hue.g, this.hue.b));
+    this.tail = this.hue.clone().offsetHSL(0.12, 0.1, -0.09);
+    this.flakes?.material.color
+      .copy(this.hue)
+      .lerp(new T.Color(0xffffff), 0.38);
   }
   update(dt, object, x, y = 0) {
     const samples = this.samples;
@@ -41,14 +66,38 @@ export class Ribbon {
       if (samples.length > 24) samples.pop();
     }
     this.mesh.visible = samples.length > 1;
+    this.flakes.count = 0;
     if (!this.mesh.visible) return;
     for (const [i, { age, tip, root }] of samples.entries()) {
       const a = (1 - age / 0.118) ** 2 * 0.64;
       this.points.setXYZ(2 * i, tip.x, tip.y, tip.z);
       this.points.setXYZ(2 * i + 1, root.x, root.y, root.z);
-      this.colors.setXYZ(2 * i, a * 0.15, a * 0.89, a);
-      this.colors.setXYZ(2 * i + 1, a * 0.22, 0, a * 0.48);
+      const { hue, tail, point, flakes } = this;
+      this.colors.setXYZ(2 * i, a * hue.r, a * hue.g, a * hue.b);
+      this.colors.setXYZ(
+        2 * i + 1,
+        a * 0.45 * tail.r,
+        a * 0.45 * tail.g,
+        a * 0.45 * tail.b,
+      );
+      if (
+        !i ||
+        flakes.count >= 20 ||
+        samples[i - 1].tip.distanceTo(tip) < 0.024
+      )
+        continue;
+      const seed = 17 * tip.x + 37 * tip.y;
+      for (const sign of [1, -1]) {
+        point.position.copy(tip);
+        point.position.x += sign * age * 1.52 * Math.cos(seed);
+        point.position.y += sign * age * 1.26 * Math.sin(seed) - age * age * 3;
+        point.rotation.z = seed;
+        point.scale.set(0.032 * a, 0.008 * a, 0.008 * a);
+        point.updateMatrix();
+        flakes.setMatrixAt(flakes.count++, point.matrix);
+      }
     }
+    this.flakes.instanceMatrix.needsUpdate = true;
     this.geo.setDrawRange(0, (samples.length - 1) * 6);
     this.points.needsUpdate = this.colors.needsUpdate = true;
   }

@@ -13,6 +13,12 @@ function fixture(solids = []) {
   const game = new Combat(new Scene(), player, (e) => events.push(e));
   game.setEnabled(true);
   game.update(0.016, true);
+  // Fixed targets for ray and damage tests. Real deployment is tested on each map.
+  [
+    [0, 17],
+    [6, 19],
+    [-3.4, 14],
+  ].forEach(([x, z], i) => game.bots[i].p.set(x, 0, z));
   const eye = new Vector3(0, 1.78, 29);
   const shoot = (dir = new Vector3(0, 0, -1), gun = true) =>
     game.attack(gun, eye, dir);
@@ -67,7 +73,7 @@ test("First wave, critical hit, cooldown, reload and wave progression", () => {
     game.update(0.35, true);
   }
   assert.equal(game.kills, 3);
-  game.update(2, true);
+  game.update(4.1, true);
   assert.equal(game.wave, 2);
   assert.equal(game.alive, 4);
 });
@@ -170,13 +176,13 @@ test("A thrown Deagle separates from its grip, is caught and can fire", () => {
   const rest = gun.prop.position.clone();
   for (let count = 0; count < 2; count++) {
     assert(gun.play("Trick"));
-    tick(0.66 / 0.7);
+    tick(0.66 / 0.91);
     assert(gun.prop.position.distanceTo(gun.grip) > 0.44);
     assert(gun.open > 0.9);
     if (count === 1) {
       assert(!gun.ready());
       tick(0.12);
-    } else tick(0.78 / 0.7);
+    } else tick(0.78 / 0.91);
     assert(gun.ready());
     assert(gun.prop.position.distanceTo(rest) < 0.001);
     assert.equal(gun.open, 0);
@@ -216,8 +222,19 @@ test("Every long arm keeps both sockets on the model and has an independent maga
           display: 0,
           clock: 0,
         });
-        assert(right.mount.position.distanceTo(gun.prop.position) < 0.19);
-        assert(left.mount.position.distanceTo(gun.prop.position) < 1.2);
+        const separation = right.mount.position.distanceTo(gun.prop.position);
+        const airborne = action === "Trick" && gun.t > 0.49 && gun.t < 1.98;
+        assert(
+          separation < (airborne ? 1.15 : 0.16),
+          d.type + " " + action + " right " + separation,
+        );
+        if (airborne && Math.abs(gun.t - 1.205) < 0.02)
+          assert(separation > 0.32);
+        const leftDistance = left.mount.position.distanceTo(gun.prop.position);
+        assert(
+          leftDistance < 1.1,
+          d.type + " " + action + " left " + leftDistance,
+        );
       }
     }
   }
@@ -269,9 +286,14 @@ test("Bomb teams, drop, interrupted plant, explosion, side switch and kit", () =
   o.update(2, g, true);
   assert.equal(o.progress, 0);
   p.speed = 0;
-  o.update(1.51, g, true);
+  p.p.x += 0.72;
+  o.update(1.6, g, true);
+  assert(o.action && !o.action.defusing);
+  o.update(1.21, g, true);
+  assert.equal(o.core.position.x, p.p.x);
+  assert.equal(o.timer, 42);
   assert.equal(o.stage, "defend");
-  o.update(24.1, g, false);
+  o.update(42.1, g, false);
   assert(events.includes("core") && events.includes("win"));
   assert.deepEqual(g.score, [1, 0]);
   g.update(3.1, true);
@@ -282,18 +304,25 @@ test("Bomb teams, drop, interrupted plant, explosion, side switch and kit", () =
   assert(g.gear.buy(extras.at(-1)));
   const bot = o.carrier;
   bot.p.copy(o.destination.position);
-  o.update(1.6, g, false);
+  o.update(2.85, g, false);
   assert.equal(o.stage, "defend");
   p.p.copy(o.core.position).setY(0);
   o.update(1, g, true);
   o.update(0.1, g, false);
   assert.equal(o.disarm, 0);
-  o.update(1.81, g, true);
+  o.update(2.81, g, true);
   assert.deepEqual(g.score, [2, 0]);
   g.update(3.1, true);
   g.update(0.01, true);
   assert.equal(o.attackSide, true);
-  g.finish(true, "");
+  for (let score = 3; score <= 5; score++) {
+    g.finish(true, "");
+    assert.equal(g.score[0], score);
+    if (score < 5) {
+      assert(!g.matchOver);
+      g.update(3.1, true);
+    }
+  }
   assert(g.matchOver);
   g.update(5.1, true);
   assert.equal(g.round, 1);
@@ -305,14 +334,14 @@ test("A defending robot can disable the core even after all attackers die", () =
   g.update(0.01, true);
   const o = g.objective;
   p.p.copy(o.sites[0].position);
-  o.update(1.6, g, true);
+  o.update(2.85, g, true);
   g.hurt(120);
   for (const b of g.bots.filter((b) => b.ally)) g.damageBot(b, 100);
   assert(events.includes("spectate"));
   assert(!g.dead);
   g.bots[0].p.copy(o.site.position);
   o.update(0.1, g, false);
-  o.update(3.7, g, false);
+  o.update(5.7, g, false);
   assert(events.includes("defeat"));
 });
 test("Shop window, armor, swapping and picking up partial magazines", () => {
@@ -393,8 +422,8 @@ for (const key of ["quay", "frost"]) {
         assert(g.nav.field(site.position)[g.nav.closest(p.p)] > 0);
       }
       o.drop(p);
-      for (const b of g.bots) if (!b.ally) b.stun = 40;
-      for (let i = 0; i < 350 && o.stage !== "defend"; i++) {
+      for (const b of g.bots) if (!b.ally) b.stun = 80;
+      for (let i = 0; i < 900 && o.stage !== "defend"; i++) {
         const prev = g.bots.map((b) => b.p.clone());
         g.update(0.06, false);
         g.bots.forEach((b, j) => assert(b.p.distanceTo(prev[j]) < 0.35));

@@ -10,6 +10,7 @@
     <link rel="icon" href="./src/assets/icon.svg" type="image/svg+xml" />
     <title>TL Knife 3D | Dust Arena</title>
     <link rel="stylesheet" href="./src/style.css" />
+    <link rel="stylesheet" href="./src/touch.css" />
   </head>
   <body class="menu">
     <header><b>TL<span>/</span>KNIFE 3D</b><small>DUST ARENA</small></header>
@@ -84,28 +85,88 @@
       ><time id="timer">00:00</time>
     </div>
     <div id="slots" aria-label="Быстрый выбор">
-      <button data-slot="1"></button><button data-slot="2"></button>
-      <button data-slot="3"></button><button data-slot="4"></button>
+      <button data-slot="1">Осн.</button><button data-slot="2">Deagle</button>
+      <button data-slot="3">Нож</button><button data-slot="4">Гран.</button>
     </div>
     <div id="touch" hidden>
-      <div id="stick"><i></i></div>
-      <button data-act="shoot" aria-label="Атака">◎</button>
+      <div id="stick" aria-label="Джойстик"><i></i></div>
+      <button data-act="shoot" aria-label="Атака">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path
+            d="M12 2v5M12 17v5M2 12h5M17 12h5 M12 4a8 8 0 1 0 .01 0 M12 11v2"
+          />
+        </svg>
+      </button>
       <div id="pad">
-        <button data-act="switch">Смена</button>
-        <button data-act="reload">Заряд</button>
-        <button data-act="aim">Прицел</button>
-        <button data-act="run">Бег</button
-        ><button data-act="inspect">Осмотр</button
-        ><button data-act="jump">Прыжок</button
-        ><button data-act="duck">Присед</button
-        ><button data-act="trick">Трюк</button
+        <button data-act="switch">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3 7h17l-4-4 M21 17H4l4 4" /></svg
+          >Смена
+        </button>
+        <button data-act="reload">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M20 10a8 8 0 1 0-1 7 M15 10h5V5" /></svg
+          >Зарядка
+        </button>
+        <button data-act="aim">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path
+              d="M12 4a8 8 0 1 0 .01 0 M12 1v5 M12 18v5 M1 12h5 M18 12h5 M11 12h2"
+            /></svg
+          >Прицел
+        </button>
+        <button data-act="inspect">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M2 12Q12-3 22 12Q12 27 2 12Z M12 9a3 3 0 1 0 .01 0" /></svg
+          >Осмотр</button
+        ><button data-act="jump">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M12 20V5 M5 12l7-7 7 7 M5 20h14" /></svg
+          >Прыжок</button
+        ><button data-act="duck">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M4 6l8 8 8-8 M4 19h16" /></svg
+          >Присед</button
+        ><button data-act="trick">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path
+              d="M5 14a8 8 0 1 1 6 6 M2 10l3 4 4-3 M12 8l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"
+            /></svg
+          >Трюк</button
         ><button data-act="inventory">Ножи</button>
       </div>
       <button data-act="shop">Магазин</button>
       <button data-act="use" hidden>Действие</button>
       <button data-act="drop">Бросить</button>
       <button data-act="bomb" hidden>Бомба ↓</button>
-      <button id="pauseTouch" aria-label="Пауза">II</button>
+      <button id="pauseTouch" data-act="pause" aria-label="Пауза">II</button>
+    </div>
+    <div id="editor" hidden>
+      <div>
+        <b id="editTitle"></b
+        ><label
+          >Размер
+          <input
+            type="range"
+            id="controlScale"
+            min="70"
+            max="170"
+            step="5" /><output id="scaleText"></output
+        ></label>
+      </div>
+      <div>
+        <label id="lookChoice"
+          ><input type="checkbox" id="canLook" /> Обзор пальцем</label
+        ><label id="holdChoice"
+          ><input type="checkbox" id="latch" /> Зажать по тапу</label
+        >
+      </div>
+      <div>
+        <button id="moveEditor" aria-label="Переместить панель">↕</button
+        ><button id="resetHUD">Сброс</button
+        ><button id="cancelHUD">Отмена</button
+        ><button id="saveHUD">Готово</button>
+      </div>
     </div>
     <div id="cover">
       <section id="panel">
@@ -145,6 +206,18 @@
         </section>
         <section id="settings" hidden>
           <h2>Настройки</h2>
+          <div id="displayOptions">
+            <button id="editHUD">Настроить HUD</button
+            ><button id="fullscreen">На весь экран</button>
+          </div>
+          <small id="editHelp"
+            >В редакторе перетащи кнопку или коснись её, чтобы настроить размер,
+            обзор и удержание. Стрелка ↕ перемещает панель.</small
+          >
+          <small id="viewHint"
+            >Больше угол обзора — дальше камера. При нулевом разбросе выстрел
+            идёт в центр прицела.</small
+          >
           <div id="options"></div>
           <details>
             <summary>Назначение клавиш</summary>

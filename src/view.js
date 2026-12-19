@@ -4,6 +4,8 @@ import { Deagle } from "./deagle.js";
 import { Trail } from "./trail.js";
 import { Ribbon } from "./ribbon.js";
 import { hand } from "./hands.js";
+import { alignHand } from "./handling.js";
+import { RelayView } from "./relay.js";
 import { itemModel } from "./equipment.js";
 import { weapon } from "./models.js";
 import { Animator, Locomotion } from "./motion.js";
@@ -44,6 +46,7 @@ export class View {
     this.offhandTrail = new Trail(this.scene);
     this.right = hand(this.scene, -1);
     this.left = hand(this.scene, 1);
+    this.relay = new RelayView(this.scene);
     this.locomotion = new Locomotion();
     this.cache = new Map();
     this.clock =
@@ -75,6 +78,7 @@ export class View {
     if (this.model) this.model.prop.visible = false;
     if (this.twin) this.twin.prop.visible = false;
     this.data = d;
+    this.ribbon.tint(d.color);
     if (d.capacity) {
       const id = d.type === "deagle" && this.solar ? "solar" : d.type;
       if (!this.cache.has(id))
@@ -131,6 +135,7 @@ export class View {
       fov,
       aspect,
       preview = false,
+      objectiveAction = null,
     },
   ) {
     this.clock += dt;
@@ -174,12 +179,20 @@ export class View {
     this.camera.aspect = aspect;
     this.camera.fov = fov;
     this.camera.updateProjectionMatrix();
-    const z =
-      (-1.14 * Math.max(1, 1.25 / camAspect) * Math.tan((54 * Math.PI) / 360)) /
-      Math.tan((fov * Math.PI) / 360);
+    const z = -1.14 * Math.max(1, 1.25 / camAspect);
+    this.relay.root.visible = false;
+    this.model.prop.visible = !objectiveAction;
+    if (this.twin) this.twin.prop.visible = paired && !objectiveAction;
+    if (objectiveAction) {
+      this.ribbon.update(dt, null, 0, 0);
+      this.offhandTrail.update(this.clock, null);
+      this.relay.pose(objectiveAction, this.right, this.left, z, this.clock);
+      return;
+    }
     if (!this.anim) {
+      const prev = this.gun.t;
       this.gun.update(dt, this.right, this.left, {
-        x: this.swayX + Math.sin(this.phase) * this.bob * 0.014,
+        x: this.swayX + Math.sin(this.phase) * this.bob * 0.022,
         y:
           breathing +
           this.dip +
@@ -190,13 +203,26 @@ export class View {
         display: preview ? Math.min(2.15, aspect) : 0,
         clock: motion ? this.clock : 0,
         z,
-        bank: loc.bank * 0.6 + this.swayX,
+        bank:
+          loc.bank * 0.73 +
+          this.swayX +
+          0.021 * this.bob * Math.sin(this.phase),
         pitch: loc.pitch * 0.4,
       });
       const { action, t, prop } = this.gun;
+      const pistol = this.data.type === "deagle";
+      if (action === "Trick") {
+        for (const [at, cue] of [
+          [pistol ? 0.28 : 0.54, "toss"],
+          [pistol ? 1.04 : 1.86, "catch"],
+        ]) {
+          if (prev < at && t >= at) this.onCue?.(cue);
+        }
+      }
       const spinning =
-        (action === "Trick" && t > 0.28 && t < 1.04) ||
-        (action === "Inspect" && t > 0.68 && t < 1.32);
+        (action === "Trick" &&
+          (pistol ? t > 0.28 && t < 1.04 : t > 0.54 && t < 1.92)) ||
+        (pistol && action === "Inspect" && t > 0.68 && t < 1.32);
       this.ribbon.update(
         dt,
         motion && spinning ? prop : null,
@@ -243,6 +269,7 @@ export class View {
           T.MathUtils.smoothstep(p.open, 0.12, 0.66),
           p.hinge * 0.83,
         );
+        h.mount.position.x -= sign * p.travel;
         h.mount.rotation.y += (sign * -0.34 - h.mount.rotation.y) * spinPose;
         h.mount.position.z -= spinPose * 0.498;
         h.mount.position.x -= sign * 0.046 * spinPose;
@@ -260,6 +287,15 @@ export class View {
         h.mount.rotation.y = -0.39;
       }
 
+      if (!preview) {
+        const unwind = Math.max(stage, p.open, p.hinge);
+        alignHand(
+          h.mount,
+          -sign,
+          main || paired ? 0.71 : 0.39,
+          Math.max(0, 1 - unwind),
+        );
+      }
       h.pose(
         main
           ? Math.max(0, Math.min(0.8, p.open * 0.65))
@@ -284,7 +320,7 @@ export class View {
         : t === "skeleton"
           ? [-0.16, 0]
           : [0, 0];
-    model.prop.rotation.z = spin;
+    model.prop.rotation.set(0, p.bank, spin, "YZX");
     const ringGrip = t === "ring" || t === "talon",
       skeleton = t === "skeleton";
     const seatX = ringGrip ? 0.15 : skeleton ? 0.04 : 0,
@@ -330,7 +366,8 @@ export class View {
       this.data.stations.at(-1)[1],
     );
     if (paired) {
-      this.twin.prop.rotation.y = -p.support * 0.48;
+      this.twin.prop.rotation.y = -p.support * 0.48 - p.bank;
+      this.twin.prop.position.y = p.toss * 0.72;
       this.twin.prop.rotation.z = p.roll * 0.45 - spin;
       this.offhandTrail.update(
         this.clock,
