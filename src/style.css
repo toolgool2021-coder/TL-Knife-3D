@@ -758,78 +758,230 @@ output {
 
 /* Mode picker and equipment */
 #modes {
-  display:flex;
-  flex-wrap:wrap;
-  gap:5px;
-  margin:17px 0 9px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 17px 0 9px;
 }
-#modes button{
-  font-size:12px;
-  font-weight:700;
-  padding:8px 10px;
-  border-radius:2px;
-  background:#101c2dbd;
+#modes button {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-radius: 2px;
+  background: #101c2dbd;
 }
-#modes button[aria-pressed=true]{
-  border-color:var(--glow);
-  color:var(--glow);
-  background:#29607575;
+#modes button[aria-pressed="true"] {
+  border-color: var(--glow);
+  color: var(--glow);
+  background: #29607575;
 }
-#home > p:not(#hint){min-height:3.4em;margin-top:8px;}
-#hint{max-width:390px;}
-#panel:has(#home[hidden]) nav{justify-content:space-between;gap:6px;}
-.storeHead{display:flex;justify-content:space-between;align-items:center;}
-#wallet{color:var(--accent);font:700 13px monospace;}
-#weapons{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:46dvh;overflow:auto;touch-action:pan-y;}
-#weapons button{
-  display:grid;gap:4px;
-  text-align:left;
-  border-radius:3px;
-  border-left:3px solid var(--tint);
-  padding:10px;
-  background:linear-gradient(100deg,color-mix(in srgb,var(--tint) 14%, transparent),#ffffff06);
+#home > p:not(#hint) {
+  min-height: 3.4em;
+  margin-top: 8px;
 }
-#weapons b{font-weight:800;letter-spacing:-.02em;}
-#weapons small{font:11px system-ui;letter-spacing:0;color:#c5ccda;}
-#weapons span{font:700 11px monospace;color:var(--tint);}
-#weapons button.active,#weapons button:not(:disabled):hover {border-color:var(--tint);background-color:#ffffff15;}
-#weapons button:disabled:not(.active){opacity:.65;cursor:default;}
-#storeNote{font-size:12px;margin:10px 0;}
-#mission{
-  top:calc(3vh + 45px);left:50%;transform:translateX(-50%);background:#0b1521db;
-  padding:6px 10px;color:var(--glow);font:700 13px monospace;max-width:65vw;text-align:center;
+#hint {
+  max-width: 390px;
 }
-#mission:empty{display:none;}
-#hud:has(#mission:not(:empty)) #banner{display:none;}
-#scope{
-  inset:0;background:radial-gradient(circle closest-side,transparent 75%,#02091666 89%,#050810fa 91%);
+#panel:has(#home[hidden]) nav {
+  justify-content: space-between;
+  gap: 6px;
 }
-#scope:before,#scope:after{
-  content:"";position:absolute;
-  left:50%;top:50%;width:75vmin;height:1px;
-  transform:translate(-50%,-50%);
-  background:linear-gradient(90deg,#06080e 47%,transparent 47% 53%,#06080e 53%);
+.storeHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
-#scope:after{transform:translate(-50%,-50%) rotate(90deg);}
-#touch [data-act=shop],#touch [data-act=use]{
-  position:absolute;top:3vh;left:calc(3vw + 44px);padding:0 9px;
-  font-size:11px;background:#10182cb0;height:38px;
+#wallet {
+  color: var(--accent);
+  font: 700 13px monospace;
 }
-#touch [data-act=use]{left:auto;right:3vw;top:calc(3vh + 87px);color:var(--accent);}
-#touch button[data-act=aim].active{background:#256486;}
-@media(max-width:700px){
-  nav{gap:12px;justify-content:space-between;}
-  #modes button{padding:7px 6px;font-size:11px;}
-  #mission {top:18vh;font-size:11px;}
-  #panel:has(#home[hidden]){padding:11px;}
-  #weapons button{padding:8px;}
-  #weapons small{font-size:10px;}
+#weapons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  max-height: 46dvh;
+  overflow: auto;
+  touch-action: pan-y;
 }
-@media(max-height:480px){
-  #modes{margin:9px 0;}
-  #mission{top:calc(3vh + 34px);max-width:53vw;font-size:10px;}
-  #storeNote {margin:5px 0;font-size:11px;}
-  .storeHead h2{font-size:17px;margin:6px 0;}
-  #weapons{max-height:42dvh;}
-  #home #hint{font-size:10px;}
+#weapons button {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  border-radius: 3px;
+  border-left: 3px solid var(--tint);
+  padding: 10px;
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--tint) 14%, transparent),
+    #ffffff06
+  );
+}
+#weapons b {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+#weapons small {
+  font: 11px system-ui;
+  letter-spacing: 0;
+  color: #c5ccda;
+}
+#weapons span {
+  font: 700 11px monospace;
+  color: var(--tint);
+}
+#weapons button.active,
+#weapons button:not(:disabled):hover {
+  border-color: var(--tint);
+  background-color: #ffffff15;
+}
+#weapons button:disabled:not(.active) {
+  opacity: 0.65;
+  cursor: default;
+}
+#storeNote {
+  font-size: 12px;
+  margin: 10px 0;
+}
+#mission {
+  top: calc(3vh + 45px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #0b1521db;
+  padding: 6px 10px;
+  color: var(--glow);
+  font: 700 13px monospace;
+  max-width: 65vw;
+  text-align: center;
+}
+#mission:empty {
+  display: none;
+}
+#hud:has(#mission:not(:empty)) #banner {
+  display: none;
+}
+#scope {
+  inset: 0;
+  background: radial-gradient(
+    circle closest-side,
+    transparent 75%,
+    #02091666 89%,
+    #050810fa 91%
+  );
+}
+#scope:before,
+#scope:after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 75vmin;
+  height: 1px;
+  transform: translate(-50%, -50%);
+  background: linear-gradient(
+    90deg,
+    #06080e 47%,
+    transparent 47% 53%,
+    #06080e 53%
+  );
+}
+#scope:after {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+#touch [data-act="shop"],
+#touch [data-act="use"] {
+  position: absolute;
+  top: 3vh;
+  left: calc(3vw + 44px);
+  padding: 0 9px;
+  font-size: 11px;
+  background: #10182cb0;
+  height: 38px;
+}
+#touch [data-act="use"] {
+  left: auto;
+  right: 3vw;
+  top: calc(3vh + 87px);
+  color: var(--accent);
+}
+#touch button[data-act="aim"].active {
+  background: #256486;
+}
+@media (max-width: 700px) {
+  nav {
+    gap: 12px;
+    justify-content: space-between;
+  }
+  #modes button {
+    padding: 7px 6px;
+    font-size: 11px;
+  }
+  #mission {
+    top: 18vh;
+    font-size: 11px;
+  }
+  #panel:has(#home[hidden]) {
+    padding: 11px;
+  }
+  #weapons button {
+    padding: 8px;
+  }
+  #weapons small {
+    font-size: 10px;
+  }
+}
+@media (max-height: 480px) {
+  #modes {
+    margin: 9px 0;
+  }
+  #mission {
+    top: calc(3vh + 34px);
+    max-width: 53vw;
+    font-size: 10px;
+  }
+  #storeNote {
+    margin: 5px 0;
+    font-size: 11px;
+  }
+  .storeHead h2 {
+    font-size: 17px;
+    margin: 6px 0;
+  }
+  #weapons {
+    max-height: 42dvh;
+  }
+  #home #hint {
+    font-size: 10px;
+  }
+}
+#weapons canvas {
+  width: 100%;
+  height: 32px;
+  object-fit: contain;
+  transition: transform 0.24s;
+}
+#weapons button:hover canvas {
+  transform: rotate(-4deg) scale(1.08);
+}
+#weapons button {
+  min-width: 0;
+}
+#weapons button:disabled:not(.active) {
+  opacity: 0.8;
+}
+@media (max-height: 500px) {
+  #weapons canvas {
+    height: 24px;
+  }
+}
+@media (pointer: coarse) and (max-width: 560px) {
+  #score {
+    top: calc(3vh + 87px);
+  }
+  #mission {
+    top: calc(3vh + 123px);
+    max-width: 74vw;
+  }
+  #touch [data-act="use"] {
+    top: 35vh;
+  }
 }

@@ -4,8 +4,8 @@ const { mkdirSync } = require("node:fs");
 
 (async () => {
   const browser = await chromium.launch({
-    ...(process.env.CHROME_PATH
-      ? { executablePath: process.env.CHROME_PATH }
+    ...(process.env.CHROME_PATH || process.env.CHROME_BIN
+      ? { executablePath: process.env.CHROME_PATH || process.env.CHROME_BIN }
       : { channel: "chrome" }),
     args: [
       "--use-angle=swiftshader",
@@ -29,10 +29,18 @@ const { mkdirSync } = require("node:fs");
         if (message.type() === "error" && !message.text().includes("404"))
           errors.push(message.text());
       });
-      await page.goto(process.env.TEST_URL || "http://127.0.0.1:8111");
+      await page.goto(
+        process.env.TEST_URL || process.env.GAME_URL || "http://127.0.0.1:8111",
+      );
       await page.waitForFunction(
         () => document.querySelector("#name").textContent === "Deagle",
       );
+      await page.click('[data-tab="shop"]');
+      assert.equal(await page.locator("#weapons button").count(), 9);
+      await page.click('[data-weapon="m4"]');
+      assert.equal(await page.locator("#wallet").textContent(), "250 ОЧК.");
+      await page.click('[data-weapon="m4"]');
+      assert.equal(await page.locator("#wallet").textContent(), "250 ОЧК.");
       await page.click('[data-tab="inventory"]');
       assert.equal(await page.locator("#cards button").count(), 16);
       for (const card of await page.locator("#cards button").all()) {
@@ -49,10 +57,14 @@ const { mkdirSync } = require("node:fs");
         () => document.querySelector("#ammo").textContent === "7 / 7",
       );
       if (touch) await page.tap('[data-act="shoot"]');
-      else await page.mouse.click(480, 270);
+      else {
+        await page.mouse.down();
+        await page.mouse.up();
+      }
       await page.waitForFunction(
         () => document.querySelector("#ammo").textContent === "6 / 7",
       );
+      assert.equal(await page.locator("#kills").textContent(), "1");
       if (touch) await page.tap('[data-act="reload"]');
       else await page.keyboard.press("r");
       await page.waitForFunction(
@@ -60,6 +72,13 @@ const { mkdirSync } = require("node:fs");
       );
       await page.screenshot({
         path: "captures/" + (touch ? "touch" : "desktop") + "-arena.png",
+      });
+      if (touch) await page.tap('[data-act="trick"]');
+      else await page.keyboard.press("q");
+      await page.waitForFunction(() => document.querySelector("#dot").hidden);
+      await page.waitForTimeout(690);
+      await page.screenshot({
+        path: "captures/toss-" + (touch ? "mobile" : "desktop") + ".png",
       });
       if (touch) await page.tap('[data-act="switch"]');
       else await page.keyboard.press("e");
@@ -76,6 +95,9 @@ const { mkdirSync } = require("node:fs");
         await page.keyboard.down("Space");
         await page.waitForFunction(
           () => document.querySelector("#state").textContent === "AIR",
+        );
+        await page.waitForFunction(() =>
+          document.querySelector("#chain").textContent.includes("BHOP"),
         );
         await page.keyboard.up("Space");
         await page.keyboard.up("w");

@@ -1,6 +1,8 @@
 import * as T from "./vendor/three.js";
 import { group, mesh, mat, plate } from "./models.js";
 
+import { deagle as solarFlare } from "./solar.js";
+import { flashMap } from "./gun-motion.js";
 export const RELOAD = 1.32;
 const Z = new T.Vector3(0, 0, 1),
   X = new T.Vector3(1, 0, 0);
@@ -181,7 +183,23 @@ function build(scene) {
   const muzzle = group(prop, 0.65, 0.314, 0);
   const bore = mesh(muzzle, new T.TorusGeometry(0.045, 0.01, 8, 24), gold);
   bore.rotation.y = Math.PI / 2;
+  const flash = makeFlash(muzzle);
+  return { prop, mag, slide, flash };
+}
+function makeFlash(muzzle) {
   const flash = group(muzzle);
+  if (typeof document !== "undefined") {
+    const flare = new T.Sprite(
+      new T.SpriteMaterial({
+        map: flashMap(),
+        blending: T.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    flare.scale.set(0.48, 0.48, 0.48);
+    flash.add(flare);
+  }
   const fire = new T.MeshBasicMaterial({ color: 0xffde8a, toneMapped: false });
   for (let i = 0; i < 6; i++) {
     const spike = mesh(flash, new T.OctahedronGeometry(1), fire);
@@ -191,13 +209,26 @@ function build(scene) {
   }
   const glow = new T.PointLight(0xff9841, 1.8, 1.55);
   flash.add(glow);
-  return { prop, mag, slide, flash };
+  return flash;
+}
+function buildSolar(scene) {
+  const prop = group(scene);
+  const model = solarFlare(prop);
+  model.prop.rotation.y = -Math.PI / 2;
+  model.prop.position.y = 0.018;
+  return {
+    prop,
+    mag: model.magazine,
+    slide: model.slide,
+    flash: makeFlash(model.muzzle),
+  };
 }
 
 // Keep the palm on the grip while the slide, magazine and thrown prop move independently.
 export class Deagle {
-  constructor(scene) {
-    Object.assign(this, build(scene));
+  constructor(scene, solar = false) {
+    this.solar = solar;
+    Object.assign(this, solar ? buildSolar(scene) : build(scene));
     this.prop.scale.setScalar(0.88);
     this.base = new T.Quaternion();
     this.pivot = new T.Vector3();
@@ -215,7 +246,7 @@ export class Deagle {
     this.action = "";
     this.t = 0;
     this.direction = 1;
-    this.support=0;
+    this.support = 0;
   }
   // A fire request during a flourish pulls the prop back into the palm
   // along the shortest rotation before the shot is allowed to start.
@@ -243,7 +274,9 @@ export class Deagle {
     return true;
   }
   update(dt, right, left, { x, y, z, bank, pitch, display, clock }) {
-    this.t += dt * (this.action==="Trick"?.70:this.action==="Inspect"?.58:1);
+    this.t +=
+      dt *
+      (this.action === "Trick" ? 0.7 : this.action === "Inspect" ? 0.58 : 1);
     const t = this.t;
     const inspect = this.action === "Inspect",
       trick = this.action === "Trick",
@@ -363,24 +396,39 @@ export class Deagle {
       this.prop.position.lerp(this.from.position, recover);
       this.prop.quaternion.slerp(this.from.rotation, recover);
     } else if (this.action === "Recover") this.action = "";
-    this.slide.position.x = shot ? -0.095 * pulse(t, 0, 0.04, 0.04, 0.168) : 0;
-    this.mag.position.set(-0.061 * mag, -0.412 * mag, 0);
+    this.slide.position[this.solar ? "z" : "x"] = shot
+      ? (this.solar ? -1 : 1) * -0.095 * pulse(t, 0, 0.04, 0.04, 0.168)
+      : 0;
+    this.mag.position.set(
+      this.solar ? 0 : -0.061 * mag,
+      -0.412 * mag,
+      this.solar ? 0.061 * mag : 0,
+    );
     this.flash.visible = shot && t < 0.068;
     if (this.flash.visible) this.flash.scale.setScalar(1.5 - 14 * t);
-    const freeHand=inspect||trick||!!display||this.action==="Recover";
-    this.support=T.MathUtils.damp(this.support,freeHand?0:1,16,dt);
-    const reach=reload ? pulse(t,0,.23,.96,1.32):0;
-    const release=1-this.support;
-    left.mount.visible=release<.993;
-    if(left.mount.visible){
-      left.mount.position.set(-.121 + .086*reach-.061*mag,-.104-.234*reach-.412*mag,-.177)
-        .applyQuaternion(this.base).add(this.grip);
-      left.mount.position.x-=.34*release;
-      left.mount.position.y-=.49*release;
-      left.mount.quaternion.copy(this.base)
-        .multiply(new T.Quaternion().setFromAxisAngle(Z,-1.15+reach*.42))
-        .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),Math.PI));
-      left.pose(.04+.24*release+.28*Math.sin(Math.PI*reach));
+    const freeHand = inspect || trick || !!display || this.action === "Recover";
+    this.support = T.MathUtils.damp(this.support, freeHand ? 0 : 1, 16, dt);
+    const reach = reload ? pulse(t, 0, 0.23, 0.96, 1.32) : 0;
+    const release = 1 - this.support;
+    left.mount.visible = release < 0.993;
+    if (left.mount.visible) {
+      left.mount.position
+        .set(
+          -0.121 + 0.086 * reach - 0.061 * mag,
+          -0.104 - 0.234 * reach - 0.412 * mag,
+          -0.177,
+        )
+        .applyQuaternion(this.base)
+        .add(this.grip);
+      left.mount.position.x -= 0.34 * release;
+      left.mount.position.y -= 0.49 * release;
+      left.mount.quaternion
+        .copy(this.base)
+        .multiply(new T.Quaternion().setFromAxisAngle(Z, -1.15 + reach * 0.42))
+        .multiply(
+          new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI),
+        );
+      left.pose(0.04 + 0.24 * release + 0.28 * Math.sin(Math.PI * reach));
     }
     if (t > (trick ? 1.39 : inspect ? 1.93 : reload ? RELOAD : 0.32))
       this.action = "";

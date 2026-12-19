@@ -1,12 +1,48 @@
 import * as THREE from "./vendor/three.js";
+
+function sky() {
+  const c = document.createElement("canvas");
+  c.width = 1024;
+  c.height = 512;
+  const g = c.getContext("2d");
+  const gradient = g.createLinearGradient(0, 70, 0, 256);
+  gradient.addColorStop(0, "#2864a6");
+  gradient.addColorStop(0.57, "#589fd3");
+  gradient.addColorStop(0.84, "#9acede");
+  gradient.addColorStop(1, "#ffe3bd");
+  g.fillStyle = gradient;
+  g.fillRect(0, 0, c.width, c.height);
+  for (let i = 1; i < 12; i++) {
+    const y = 155 + 52 * Math.sin(4 * i);
+    const haze = g.createLinearGradient(0, y - 16, 0, y + 3);
+    haze.addColorStop(0, "#fffae9c0");
+    haze.addColorStop(1, "#fff9de00");
+    g.fillStyle = haze;
+    g.beginPath();
+    for (let j = -4; j <= 4; j++) {
+      const x = 84 * i + 9 * j;
+      g.moveTo(x, y);
+      const radius = 9 - Math.abs(j) * 1.4 + 3 * Math.sin(i + j * 2);
+      g.ellipse(x, y, 18, radius, 0, Math.PI, 2 * Math.PI);
+    }
+    g.fill();
+  }
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  return texture;
+}
+
 export function arena(scene) {
+  scene.background = sky();
   const material = (color, roughness = 1, metalness = 0) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness });
   const sand = material("#ab956f"),
     stone = material("#bca785"),
     stone2 = material("#d8c2a0"),
     plaster = material("#d4bea0"),
-    roof = material("#8f735d"),
+    roof = material("#a55b3b"),
+    teal = material("#39736f"),
     wood = material("#69503c"),
     metal = material("#515b62", 0.4, 0.7),
     dark = material("#605d53");
@@ -24,6 +60,8 @@ export function arena(scene) {
   }
   function wall(x, z, w, d, h = 10, m = plaster) {
     box(x, h / 2, z, w, h, d, m);
+    box(x, h, z, w + 0.38, 0.28, d + 0.38, stone2, false);
+    box(x, h - 0.35, z, w + 0.17, 0.18, d + 0.17, roof, false);
   }
   function building(x, z, w, d, h = 21) {
     box(x, h / 2, z, w, h, d, stone);
@@ -119,6 +157,49 @@ export function arena(scene) {
     [67, 29, 3, 24, 12],
     [-2, -5, 3, 18, 9],
   ].forEach((p) => wall(...p));
+  // The shaded facade and the parapet frame the starting lane.
+  for (const z of [18.8, 23.4, 28, 32.6, 37.2, 41.8]) {
+    box(-4.46, 4.6, z, 0.1, 2.6, 2.08, dark, false);
+    for (const side of [-1, 1]) {
+      box(-4.39, 4.6, z + side * 0.46, 0.12, 2.35, 0.86, teal, false);
+      for (let i = 0; i < 8; i++)
+        box(
+          -4.31,
+          3.65 + i * 0.27,
+          z + side * 0.46,
+          0.08,
+          0.07,
+          0.83,
+          dark,
+          false,
+        );
+      box(-4.37, 4.6 + side * 1.36, z, 0.34, 0.23, 2.45, stone2, false);
+    }
+    box(-4.28, 6.22, z, 0.68, 0.13, 2.62, roof, false);
+  }
+  for (let z = 3; z < 32; z += 5.6) {
+    box(20.46, 4.5, z, 0.15, 9, 0.82, stone, false);
+    box(20.46, 8.5, z, 0.35, 0.53, 1.14, stone2, false);
+    box(20.46, 9.55, z, 0.28, 0.9, 0.92, stone2, false);
+  }
+  // Rooftop silhouettes on the far side of the courtyard.
+  for (const [x, h] of [
+    [44, 8],
+    [58, 5],
+  ]) {
+    box(x, 22 + h / 2, -60, 6, h, 6, plaster, false);
+    box(x, 22 + h, -60, 6.7, 0.6, 6.7, stone2, false);
+    box(x, 21.5 + h, -60, 6.2, 0.36, 6.2, roof, false);
+    for (const dx of [-1.6, 0, 1.6])
+      box(x + dx, 19.5 + h, -56.95, 0.82, 2.4, 0.11, dark, false);
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(2.75, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+      teal,
+    );
+    dome.position.set(x, 22.3 + h, -60);
+    scene.add(dome);
+    box(x, 25.5 + h, -60, 0.17, 1.48, 0.17, metal, false);
+  }
   arch(-2, -24, 12, 12, 4);
   arch(-23, 1, 10, 9, 3, "z");
   arch(37, 34, 10, 10, 4);
@@ -198,7 +279,10 @@ export function arena(scene) {
       const seams =
         m === stone ? (joint < 1.2 ? -42 : joint < 2.5 ? -12 : 0) : 0;
       const fleck = (m === plaster || m === sand) && seed >>> 24 < 15 ? -24 : 0;
-      const tone = v + grain + seams + fleck;
+      const column = Math.floor((x + (course % 2) * 32) / 64);
+      const variation = Math.cos(course * 37 + column * Math.PI);
+      const tone =
+        v + grain + seams + fleck + (m === stone ? 11 * variation : 0);
       im.data.set([tone, tone - 2, tone - 4, 255], 4 * i);
     }
     g.putImageData(im, 0, 0);
@@ -207,15 +291,31 @@ export function arena(scene) {
     m.bumpMap = m.map;
     m.bumpScale = 0.045;
     m.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader.replace(
-        "#include <uv_vertex>",
-        `#include <uv_vertex>
+      shader.vertexShader =
+        "varying float facadeHeight;\n" +
+        shader.vertexShader.replace(
+          "#include <uv_vertex>",
+          `#include <uv_vertex>
+ facadeHeight=20.;
  #ifdef USE_INSTANCING
  vec3 wp=(instanceMatrix*vec4(position,1.)).xyz;
+ if(instanceMatrix[1].y>8. && abs(normal.y)<.5) facadeHeight=wp.y;
  vMapUv=(abs(normal.y)>.5?wp.xz:abs(normal.x)>.5?wp.zy:wp.xy)*.32;
  vBumpMapUv=vMapUv;
  #endif`,
-      );
+        );
+      // Worn ochre paint follows the existing plaster and masonry grain.
+      shader.fragmentShader =
+        "varying float facadeHeight;\n" +
+        shader.fragmentShader.replace(
+          "#include <map_fragment>",
+          `#include <map_fragment>
+ float wear = sampledDiffuseColor.r - .84;
+ float band = 1. - smoothstep(1.06, 1.08, facadeHeight + wear);
+ float trim = 1. - smoothstep(.028, .042, abs(facadeHeight - 1.17 + wear*.4));
+ diffuseColor.rgb *= mix(vec3(1.), vec3(.73,.52,.42), max(band, trim));
+ diffuseColor.rgb *= .64 + .36*smoothstep(0., .55, facadeHeight);`,
+        );
     };
   }
   for (const [x, z] of [
@@ -240,11 +340,16 @@ export function arena(scene) {
     }
   }
   // Stepped coping and recessed courses on the long sun-facing wall.
-  for(const [y,w,h,m] of [[.46,3.4,.92,stone],[1.03,3.48,.16,stone2],[8.38,3.24,.2,stone],[8.86,3.54,.39,roof]])
-    box(22,y,17,w,h,29.25,m,false);
-  for(let i=0;i<8;i++){
-    box(22,4.3,3+i*4,3.43,8,.68,stone,false);
-    box(22,7.96,3+i*4,3.62,.32,.9,stone2,false);
+  for (const [y, w, h, m] of [
+    [0.46, 3.4, 0.92, stone],
+    [1.03, 3.48, 0.16, stone2],
+    [8.38, 3.24, 0.2, stone],
+    [8.86, 3.54, 0.39, roof],
+  ])
+    box(22, y, 17, w, h, 29.25, m, false);
+  for (let i = 0; i < 8; i++) {
+    box(22, 4.3, 3 + i * 4, 3.43, 8, 0.68, stone, false);
+    box(22, 7.96, 3 + i * 4, 3.62, 0.32, 0.9, stone2, false);
   }
   // Ironwork, plank joints and masonry at the central gate.
   for (const x of [-6, 6]) {
@@ -255,7 +360,9 @@ export function arena(scene) {
       for (const dx of [-2, -1, 0, 1, 2])
         box(x + dx, y, 4.88, 0.13, 0.13, 0.07, roof, false);
     }
-    for (const sign of [-1, 1])
+    for (const sign of [-1, 1]) {
+      box(x + sign * 2.68, 8.18, 4, 0.96, 0.27, 1.97, roof, false);
+      box(x + sign * 2.68, 8.42, 4, 0.78, 0.23, 1.75, stone2, false);
       for (let i = 0; i < 9; i++)
         box(
           x + sign * 2.68,
@@ -267,6 +374,7 @@ export function arena(scene) {
           stone2,
           false,
         );
+    }
   }
   function marker(letter, x, y, z) {
     const c = document.createElement("canvas");
@@ -281,6 +389,10 @@ export function arena(scene) {
     g.font = "bold 88px sans-serif";
     g.fillStyle = "#eed8ae";
     g.fillText(letter, 23, 96);
+    if (letter === "A") {
+      g.translate(354, 0);
+      g.scale(-1, 1);
+    }
     g.beginPath();
     g.moveTo(139, 49);
     g.lineTo(182, 49);
@@ -301,12 +413,17 @@ export function arena(scene) {
   }
   marker("B", 6, 5.4, 4.93);
   marker("A", -6, 5.4, 4.93);
+  box(-39, 12, -23, 0.22, 3, 0.22, wood, false);
   for (const z of [3, -23]) {
+    const front = z === 3;
+    const x = front ? 21 : 34;
+    box(x, 11, z, 0.22, 6, 0.22, wood, false);
+    box(x, 13.15, z, 0.3, 0.23, 2.6, wood, false);
     for (let i = 0; i < 3; i++) {
       const line = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-17, 13 + i * 0.26, z),
-        new THREE.Vector3(1, 10.4 + i * 0.25, z + 0.7),
-        new THREE.Vector3(19, 12 + i * 0.28, z + 0.3),
+        new THREE.Vector3(front ? -5 : -39, 13, front ? 17 : z),
+        new THREE.Vector3(5, 10.2 + i * 0.27, z + 0.7),
+        new THREE.Vector3(x, 13.2, z - 0.8 + i * 0.8),
       ]);
       scene.add(
         new THREE.Mesh(new THREE.TubeGeometry(line, 18, 0.039, 5, false), dark),

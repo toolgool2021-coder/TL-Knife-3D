@@ -35,16 +35,23 @@ function voice(start, end, level, duration, delay = 0, type = "sine") {
   source.start(t);
   source.stop(t + duration);
 }
-export function sound(event,weapon) {
+export function sound(event, weapon) {
   if (!ctx) return;
   const air = (delay = 0) => voice(4800, 330, 0.16, 0.235, delay, "noise");
   const click = (delay = 0) => voice(1750, 440, 0.058, 0.11, delay, "triangle");
   switch (event) {
     case "fire":
-      if(weapon?.type!=="deagle"){
-        const k=weapon.interval;
-        voice(108+weapon.capacity*2,37,.24,Math.min(.37,k*1.77));
-        voice(4500+weapon.damage*21,610,.54,Math.min(.39,k*1.82),0,"noise");
+      if (weapon?.type !== "deagle") {
+        const k = weapon.interval;
+        voice(108 + weapon.capacity * 2, 37, 0.24, Math.min(0.37, k * 1.77));
+        voice(
+          4500 + weapon.damage * 21,
+          610,
+          0.54,
+          Math.min(0.39, k * 1.82),
+          0,
+          "noise",
+        );
         break;
       }
       voice(166, 33, 0.39, 0.34);
@@ -53,7 +60,7 @@ export function sound(event,weapon) {
       break;
     case "Trick":
       air(0.2);
-      air(.88);
+      air(0.88);
       click(1.49);
       break;
     case "Inspect":
@@ -65,6 +72,12 @@ export function sound(event,weapon) {
       air(0.46);
       click(0.9);
       click(1.06);
+      break;
+    case "toss":
+      air();
+      break;
+    case "catch":
+      click();
       break;
     case "slash":
       air();
@@ -83,7 +96,10 @@ export function sound(event,weapon) {
     case "hit":
       click(0.06);
       break;
-    case "win": case "armed":case "pickup":case "advance":
+    case "win":
+    case "armed":
+    case "pickup":
+    case "advance":
     case "wave":
       voice(430, 897, 0.047, 0.39);
       break;

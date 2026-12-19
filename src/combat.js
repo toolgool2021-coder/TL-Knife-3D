@@ -3,9 +3,9 @@ import { drone, bolt, Sparks } from "./drones.js";
 import { RELOAD } from "./deagle.js";
 
 const vec = (...args) => new Vector3(...args);
-import {firearms,pistol} from "./catalog.js";
-import {Objective} from "./objective.js";
-export const ladder=[pistol,...firearms.slice(1),null];
+import { firearms, pistol } from "./catalog.js";
+import { Objective } from "./objective.js";
+export const ladder = [pistol, ...firearms.slice(1), null];
 const step = vec(),
   offset = vec(),
   aim = vec(),
@@ -28,18 +28,18 @@ export class Combat {
     this.bolts = Array.from({ length: 20 }, () => bolt(scene));
     this.fx = new Sparks(scene);
     this.time = 0;
-    this.mode="waves";
-    this.weapon=pistol;
-    this.objective=new Objective(scene);
+    this.mode = "waves";
+    this.weapon = pistol;
+    this.objective = new Objective(scene);
     this.reset();
   }
   reset() {
     this.hp = 100;
-    this.roundWon=false;
-    this.objective.reset(this.mode==="bomb");
-    this.reserve=new Map();
-    this.ammo=this.weapon.capacity;
-    this.advance=0;
+    this.roundWon = false;
+    this.objective.reset(this.mode === "bomb");
+    this.reserve = new Map();
+    this.ammo = this.weapon.capacity;
+    this.advance = 0;
     this.wave =
       this.kills =
       this.cooldown =
@@ -51,24 +51,24 @@ export class Combat {
     this.clear();
   }
   equip(data) {
-    this.reload=0;
-    if(!data.capacity)return;
-    this.reserve.set(this.weapon.type,this.ammo);
-    this.weapon=data;
-    this.ammo=this.reserve.get(data.type)??data.capacity;
+    this.reload = 0;
+    if (!data.capacity) return;
+    this.reserve.set(this.weapon.type, this.ammo);
+    this.weapon = data;
+    this.ammo = this.reserve.get(data.type) ?? data.capacity;
   }
-  setMode(mode){
-    if(mode===this.mode)return;
-    this.mode=mode;
-    this.setEnabled(mode!=="practice");
+  setMode(mode) {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.setEnabled(mode !== "practice");
     this.reset();
   }
-  finish(win,reason){
-    if(this.dead)return;
-    this.dead=win?3:2.2;
-    this.roundWon=win;
+  finish(win, reason) {
+    if (this.dead) return;
+    this.dead = win ? 3 : 2.2;
+    this.roundWon = win;
     this.clear();
-    this.emit(win?"win":"defeat",reason);
+    this.emit(win ? "win" : "defeat", reason);
   }
   clear() {
     for (const b of [...this.bots, ...this.bolts]) b.root.visible = false;
@@ -155,14 +155,20 @@ export class Combat {
     this.emit("wave", ++this.wave);
   }
   beginReload() {
-    if (this.dead || this.reload || this.ammo === this.weapon.capacity || this.cooldown > 0)
+    if (
+      this.dead ||
+      this.reload ||
+      this.ammo === this.weapon.capacity ||
+      this.cooldown > 0
+    )
       return false;
     this.reload = RELOAD;
     this.emit("reload");
     return true;
   }
-  attack(gun, origin, direction) {
-    if (this.dead || this.advance>0 || this.cooldown > 0 || this.reload > 0) return false;
+  attack(gun, origin, direction, practice = null) {
+    if (this.dead || this.advance > 0 || this.cooldown > 0 || this.reload > 0)
+      return false;
     if (gun && !this.ammo) {
       this.beginReload();
       return false;
@@ -170,9 +176,15 @@ export class Combat {
     if (gun) this.ammo--;
     this.cooldown = gun ? this.weapon.interval : 0.407;
     this.emit(gun ? "fire" : "slash");
+    if (practice) {
+      const { hit, killed, headshot } = practice.shoot(!gun);
+      if (killed) this.kills++;
+      if (hit) this.emit(killed ? (headshot ? "critical" : "kill") : "hit");
+      return true;
+    }
     const ray = this.ray.set(origin, direction);
-    const shotgun=gun && this.weapon.type==="nova";
-    const range=gun ? shotgun ? 23 : 165 : 2.5;
+    const shotgun = gun && this.weapon.type === "nova";
+    const range = gun ? (shotgun ? 23 : 165) : 2.5;
     let distance = this.wallDistance(ray, range),
       target,
       critical = false;
@@ -183,7 +195,8 @@ export class Combat {
         offset.y = b.rig.position.y + (high ? 1.785 : 1.004);
         bounds.setFromCenterAndSize(offset, high ? head : body);
         if (!gun) bounds.expandByScalar(0.16);
-        if(shotgun && !high)bounds.expandByScalar(Math.min(.57,.041*b.p.distanceTo(origin)));
+        if (shotgun && !high)
+          bounds.expandByScalar(Math.min(0.57, 0.041 * b.p.distanceTo(origin)));
         if (!ray.intersectBox(bounds, hit)) continue;
         const d = origin.distanceTo(hit);
         if (d < distance) {
@@ -198,8 +211,8 @@ export class Combat {
       if (gun && distance < range) this.fx.burst(hit, 6);
       return true;
     }
-    const damage=shotgun && distance>12?55:this.weapon.damage;
-    target.hp-=!gun?100:critical?Math.max(55,damage*2):damage;
+    const damage = shotgun && distance > 12 ? 55 : this.weapon.damage;
+    target.hp -= !gun ? 100 : critical ? Math.max(55, damage * 2) : damage;
     target.reaction = 1;
     const kill = target.hp <= 0;
     this.fx.burst(hit, kill ? 34 : 11);
@@ -207,7 +220,7 @@ export class Combat {
       target.root.visible = false;
       this.kills++;
       this.objective.drop(target);
-      if(this.mode==="race")this.advance=.22;
+      if (this.mode === "race") this.advance = 0.22;
       if (!--this.alive) this.wait = 2.1;
     }
     this.emit(!kill ? "hit" : critical && gun ? "critical" : "kill");
@@ -216,15 +229,15 @@ export class Combat {
   updateDrone(b, dt) {
     const { p, height } = this.player;
     b.age += dt;
-    const defusing=this.objective.stage==="defend" && b.id%2===0;
-    const goal=defusing?this.objective.core.position:p;
+    const defusing = this.objective.stage === "defend" && b.id % 2 === 0;
+    const goal = defusing ? this.objective.core.position : p;
     const dx = goal.x - b.p.x,
       dz = goal.z - b.p.z,
       d = Math.max(0.001, Math.hypot(dx, dz));
-    b.rig.rotation.y = Math.atan2(p.x-b.p.x,p.z-b.p.z);
+    b.rig.rotation.y = Math.atan2(p.x - b.p.x, p.z - b.p.z);
     offset.set(b.p.x, 1.09, b.p.z);
     aim.set(p.x, p.y + height * 0.66, p.z);
-    const sees = offset.distanceTo(aim)<38 && this.clearPath(offset, aim);
+    const sees = offset.distanceTo(aim) < 38 && this.clearPath(offset, aim);
     b.lost = sees ? 0 : b.lost + dt;
     if (b.lost > 4) {
       if (this.spawn(b)) return;
@@ -234,7 +247,7 @@ export class Combat {
     b.attack = Math.max(0, b.attack - dt);
     const movement = b.age < 1.35 || b.attack < 0.69 ? 0 : 1 - b.reaction;
     const speed = movement * dt * Math.min(4.3, 1.86 + this.wave * 0.18);
-    const chase = defusing ? (d>1?1:0) : d > 3 ? 1 : d < 1.55 ? -1 : 0;
+    const chase = defusing ? (d > 1 ? 1 : 0) : d > 3 ? 1 : d < 1.55 ? -1 : 0;
     const strafe = defusing ? 0 : Math.sin(b.age * 1.88 + b.id * 2) * 0.73;
     const x = b.p.x + ((chase * dx + strafe * dz) / d) * speed,
       z = b.p.z + ((chase * dz - strafe * dx) / d) * speed;
@@ -248,7 +261,7 @@ export class Combat {
       orb.age = 0;
       // Spawn the pulse at the animated emitter, without crossing a wall.
       b.charge.getWorldPosition(orb.p);
-      if(!this.clearPath(offset,orb.p)) orb.p.copy(offset);
+      if (!this.clearPath(offset, orb.p)) orb.p.copy(offset);
       orb.root.lookAt(aim);
       orb.velocity
         .subVectors(aim, offset)
@@ -275,7 +288,7 @@ export class Combat {
       this.hp = Math.max(0, this.hp - 14);
       this.emit("hurt");
       if (!this.hp) {
-        this.finish(false,"Броня разрушена");
+        this.finish(false, "Броня разрушена");
       }
     } else {
       this.ray.at(wall, o.p);
@@ -285,7 +298,7 @@ export class Combat {
       }
     }
   }
-  update(dt, gun, use=false) {
+  update(dt, gun, use = false) {
     this.time += dt;
     this.fx.update(dt);
     if (this.dead) {
@@ -303,12 +316,13 @@ export class Combat {
     }
     if (gun && !this.ammo) this.beginReload();
     if (!this.enabled) return;
-    if(this.advance>0 && (this.advance-=dt)<=0){
-      if(this.kills===ladder.length)return this.finish(true,"Гонка завершена");
-      this.emit("advance",ladder[this.kills]);
+    if (this.advance > 0 && (this.advance -= dt) <= 0) {
+      if (this.kills === ladder.length)
+        return this.finish(true, "Гонка завершена");
+      this.emit("advance", ladder[this.kills]);
     }
     if (!this.alive && (this.wait -= dt) <= 0) this.nextWave();
-    this.objective.update(dt,this,use);
+    this.objective.update(dt, this, use);
     for (const b of this.bots) if (b.root.visible) this.updateDrone(b, dt);
     for (const o of this.bolts) if (o.root.visible) this.updateBolt(o, dt);
   }

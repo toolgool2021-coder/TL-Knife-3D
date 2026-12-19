@@ -1,4 +1,5 @@
 import * as T from "./vendor/three.js";
+import { Bots } from "./bots.js";
 import { Combat, ladder } from "./combat.js";
 import { enableAudio, sound } from "./sound.js";
 import { loadout, pistol } from "./catalog.js";
@@ -6,7 +7,17 @@ import { skyline } from "./sky.js";
 import { arena } from "./world.js";
 import { Player } from "./player.js";
 import { View } from "./view.js";
-import { $, settings, bindings, mobile, menu, setupUI, choose,award,available } from "./ui.js";
+import {
+  $,
+  settings,
+  bindings,
+  mobile,
+  menu,
+  setupUI,
+  choose,
+  award,
+  available,
+} from "./ui.js";
 function startRenderer() {
   try {
     return new T.WebGLRenderer({
@@ -49,19 +60,35 @@ function startGame(renderer) {
   const player = new Player(solids),
     view = new View(renderer),
     game = new Combat(scene, player, feedback);
+  const practice = new T.Group();
+  scene.add(practice);
+  const patrols = new Bots(practice, solids);
+  practice.shoot = (melee) => patrols.shoot(camera, melee);
+  view.onCue = (cue) => {
+    if (cue !== "slash") playSound(cue);
+  };
   const gun = () => !!loadout[selected].capacity;
-  const pistolSlot=loadout.indexOf(pistol);
-  let lastGun=pistolSlot,zoom=1,touchAim=false,scoped=false;
+  const pistolSlot = loadout.indexOf(pistol);
+  let lastGun = pistolSlot,
+    zoom = 1,
+    touchAim = false,
+    scoped = false;
   let lastKnife = 0,
     attackQueued = false,
     reloadQueued = false,
     cameraKick = 0,
     started = false;
   function playSound(event) {
-    if (settings.audio) sound(event,game.weapon);
+    if (settings.audio) sound(event, game.weapon);
   }
   function gesture(name) {
-    if (!game.dead && !game.reload && view.play(name)) playSound(name);
+    if (
+      !game.dead &&
+      !game.reload &&
+      view.play(name) &&
+      (gun() || name === "Inspect")
+    )
+      playSound(name);
   }
   function flash(id, duration) {
     const el = $(id);
@@ -76,7 +103,9 @@ function startGame(renderer) {
     if (event === "fire" || event === "slash") {
       view.play(event === "fire" ? "Fire" : "Slash");
       if (event === "fire") {
-        cameraKick = settings.motion ? Math.min(.018,game.weapon.interval*.047) : 0;
+        cameraKick = settings.motion
+          ? Math.min(0.018, game.weapon.interval * 0.047)
+          : 0;
         $("dot").animate([{ scale: 1.8 }, { scale: 1 }], { duration: 255 });
       }
     }
@@ -84,24 +113,26 @@ function startGame(renderer) {
       $("mark").dataset.kind = event;
       flash("mark", 240);
       if (event !== "hit") {
-        award(150);
+        if (game.enabled) award(150);
         $("notice").textContent =
           event === "critical" ? "В ГОЛОВУ  +1" : "РОБОТ УНИЧТОЖЕН  +1";
         flash("notice", 880);
       }
     }
     if (event === "hurt") flash("damage", 385);
-    if(event==="advance"){
-      select(value?loadout.indexOf(value):lastKnife,true);
+    if (event === "advance") {
+      select(value ? loadout.indexOf(value) : lastKnife, true);
     }
-    if(event==="pickup" || event==="armed"){
-      $("notice").textContent=event==="pickup"?"БОМБА У ВАС":"ТОЧКА "+value;
-      flash("notice",1200);
+    if (event === "pickup" || event === "armed") {
+      $("notice").textContent =
+        event === "pickup" ? "БОМБА У ВАС" : "ТОЧКА " + value;
+      flash("notice", 1200);
     }
-    if (event === "defeat" || event==="win") {
-      $("defeat").querySelector("strong").textContent=event==="win"?"Победа":"Поражение";
+    if (event === "defeat" || event === "win") {
+      $("defeat").querySelector("strong").textContent =
+        event === "win" ? "Победа" : "Поражение";
       $("result").textContent =
-        (value||"Волна "+game.wave)+"   /   Сбито "+game.kills;
+        (value || "Волна " + game.wave) + "   /   Сбито " + game.kills;
       $("defeat").hidden = false;
     }
     if (event === "respawn") {
@@ -109,11 +140,11 @@ function startGame(renderer) {
       $("defeat").hidden = true;
       clock = 0;
       acc = 0;
-      if(game.mode==="race")select(pistolSlot,true);
-      view.pending=null;
+      if (game.mode === "race") select(pistolSlot, true);
+      view.pending = null;
       view.swap(loadout[selected]);
-      touchAim=false;
-      attackQueued=reloadQueued=false;
+      touchAim = false;
+      attackQueued = reloadQueued = false;
     }
     if (event === "wave") {
       $("banner").textContent = "ВОЛНА " + String(value).padStart(2, "0");
@@ -133,10 +164,19 @@ function startGame(renderer) {
   const held = new Set(),
     touchHeld = new Set();
   function configure() {
-    game.setEnabled(settings.mode!=="practice");
+    game.setEnabled(settings.mode !== "practice");
     $("score").hidden = !game.enabled;
     $("health").hidden = !game.enabled;
     $("defeat").hidden = !game.dead;
+    if (view.solar !== settings.solar) {
+      view.solar = settings.solar;
+      if (view.data === pistol && !view.pending) {
+        view.swap(pistol);
+        choose(selected);
+      }
+    }
+    practice.visible = settings.mode === "practice" && settings.patrols;
+    $("score").hidden = !game.enabled && !practice.visible;
     const quality = settings.quality;
     renderer.setPixelRatio(
       Math.min(
@@ -160,54 +200,67 @@ function startGame(renderer) {
     camera.updateProjectionMatrix();
     $("touch").style.setProperty("--button", settings.button + "px");
   }
-  function select(i,force=false) {
-    if(game.mode==="race" && !force){
-      if(i>=pistolSlot)return;
-      lastKnife=i;
-      if(game.kills<ladder.length-1){
-        $("storeNote").textContent="Нож для финала выбран";
+  function select(i, force = false) {
+    if (game.mode === "race" && !force) {
+      if (i >= pistolSlot) return;
+      lastKnife = i;
+      if (game.kills < ladder.length - 1) {
+        $("knifeHeading").textContent = "Финал · " + loadout[i].name;
+        [...$("cards").children].forEach((b, j) =>
+          b.classList.toggle("active", j === i),
+        );
         return;
       }
     }
-    if(!force && !available(loadout[i]))return;
-    selected=i;
-    touchAim=false;
-    if(gun())lastGun=i;
-    if(view.gun?.action==="Reload") view.gun.reset();
+    if (!force && !available(loadout[i])) return;
+    selected = i;
+    touchAim = false;
+    if (gun()) lastGun = i;
+    if (view.gun?.action === "Reload") view.gun.reset();
     game.equip(loadout[selected]);
     if (!gun()) {
       lastKnife = selected;
-
     }
     attackQueued = reloadQueued = false;
     view.select(loadout[selected]);
     choose(selected);
   }
-  function changeMode(){
-    const wasRace=game.mode==="race";
+  function changeMode() {
+    const wasRace = game.mode === "race";
+    $("knifeHeading").textContent =
+      settings.mode === "race"
+        ? "Финал · " + loadout[lastKnife].name
+        : "Коллекция";
+    $("pistol").hidden = settings.mode === "race";
     game.setMode(settings.mode);
     game.reset();
-    Object.assign(player,new Player(solids));
-    clock=acc=0;
-    started=false;
-    $("play").firstChild.textContent="На арену ";
-    $("defeat").hidden=true;
-    if(wasRace || !available(loadout[lastGun]))lastGun=pistolSlot;
-    select(wasRace || game.mode==="race" || !available(loadout[selected])?pistolSlot:selected,true);
+    Object.assign(player, new Player(solids));
+    clock = acc = 0;
+    started = false;
+    $("play").firstChild.textContent = "На арену ";
+    $("defeat").hidden = true;
+    if (wasRace || !available(loadout[lastGun])) lastGun = pistolSlot;
+    select(
+      wasRace || game.mode === "race" || !available(loadout[selected])
+        ? pistolSlot
+        : selected,
+      true,
+    );
     configure();
   }
-  setupUI(select, configure,changeMode);
-  selected=pistolSlot;
+  setupUI(select, configure, changeMode);
+  selected = pistolSlot;
   changeMode();
   menu("home");
   function pause(tab = "home") {
     active = false;
-    touchAim=false;
+    touchAim = false;
     held.clear();
     touchHeld.clear();
     joyX = joyY = 0;
     attackQueued = reloadQueued = queuedJump = false;
-    player.buffer = 0;
+    player.jumpBuffer = 0;
+    player.jumpHeld = false;
     lookId = stickId = null;
     $("stick").firstElementChild.style.transform = "";
     if (document.pointerLockElement) document.exitPointerLock();
@@ -235,9 +288,10 @@ function startGame(renderer) {
     }
     if (action === "inspect" || action === "trick")
       gesture(action === "inspect" ? "Inspect" : "Trick");
-    if (action === "switch" && game.mode!=="race") select(gun()?lastKnife:lastGun);
-    if(action==="shop")pause("shop");
-    if(action==="aim" && gun())touchAim=!touchAim;
+    if (action === "switch" && game.mode !== "race")
+      select(gun() ? lastKnife : lastGun);
+    if (action === "shop") pause("shop");
+    if (action === "aim" && gun()) touchAim = !touchAim;
     if (action === "shoot") attackQueued = true;
     if (action === "reload" && gun()) reloadQueued = true;
     if (action === "jump") queuedJump = true;
@@ -262,29 +316,30 @@ function startGame(renderer) {
     if (active && !mobile && !document.pointerLockElement) pause();
   });
   function look(x, y, k) {
-    const scale = (k * settings.sensitivity) / (100*zoom);
+    const scale = (k * settings.sensitivity) / (100 * zoom);
     player.yaw -= x * scale;
     player.pitch = T.MathUtils.clamp(player.pitch - y * scale, -1.43, 1.43);
     deltaX += x * scale;
     deltaY += y * scale;
   }
   addEventListener("mousemove", (e) => {
-    if (active && document.pointerLockElement)
+    if (active && (document.pointerLockElement || e.buttons & 2))
       look(e.movementX, e.movementY, 0.0022);
   });
   renderer.domElement.onwheel = (e) => {
     if (active) {
       e.preventDefault();
-      if(game.mode==="race")return;
-      let next=selected;
-      do {next=(next+Math.sign(e.deltaY)+loadout.length)%loadout.length}
-      while(!available(loadout[next]));
+      if (game.mode === "race") return;
+      let next = selected;
+      do {
+        next = (next + Math.sign(e.deltaY) + loadout.length) % loadout.length;
+      } while (!available(loadout[next]));
       select(next);
     }
   };
-  renderer.domElement.oncontextmenu=e=>e.preventDefault();
+  renderer.domElement.oncontextmenu = (e) => e.preventDefault();
   renderer.domElement.onmousedown = (e) => {
-    if(active && e.button===2)touchHeld.add("aim");
+    if (active && e.button === 2) touchHeld.add("aim");
     if (active && !mobile && e.button === 0) {
       attackQueued = true;
       touchHeld.add("shoot");
@@ -292,7 +347,7 @@ function startGame(renderer) {
   };
   addEventListener("mouseup", (e) => {
     if (e.button === 0) touchHeld.delete("shoot");
-    if(e.button===2)touchHeld.delete("aim");
+    if (e.button === 2) touchHeld.delete("aim");
   });
   let lookId = null,
     stickId = null,
@@ -385,20 +440,25 @@ function startGame(renderer) {
         ctx.arc(b.p.x, b.p.z, 3.4, 0, Math.PI * 2);
         ctx.fill();
       }
-    const objective=game.objective;
-    if(objective.root.visible){
-      for(const site of objective.sites){
-        ctx.fillStyle=site.name==="A"?"#ffbd4a":"#8df7ff";
+    const objective = game.objective;
+    if (objective.root.visible) {
+      for (const site of objective.sites) {
+        ctx.fillStyle = site.name === "A" ? "#ffbd4a" : "#8df7ff";
         ctx.beginPath();
-        ctx.arc(site.position.x,site.position.z,3.8,0,Math.PI*2);
+        ctx.arc(site.position.x, site.position.z, 3.8, 0, Math.PI * 2);
         ctx.fill();
       }
-      if(objective.core.visible){
-        const p=objective.core.position;
-        ctx.fillStyle="#fff";
-        ctx.fillRect(p.x-2,p.z-2,4,4);
+      if (objective.core.visible) {
+        const p = objective.core.position;
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(p.x - 2, p.z - 2, 4, 4);
       }
     }
+    if (practice.visible)
+      for (const { x, z } of patrols.positions()) {
+        ctx.fillStyle = "#ff563e";
+        ctx.fillRect(x - 1.9, z - 1.9, 3.8, 3.8);
+      }
     ctx.restore();
     ctx.fillStyle = "#ffce77";
     ctx.beginPath();
@@ -413,18 +473,46 @@ function startGame(renderer) {
   }
   function status() {
     show("hp", game.hp);
-    show("wave", game.wave);
+    show("wave", practice.visible ? "—" : game.wave);
+    $("dot").hidden = !!(
+      (view.gun && gun() && ["Inspect", "Trick"].includes(view.gun.action)) ||
+      (!gun() &&
+        view.anim?.action.isRunning() &&
+        view.anim.action.getClip().name.startsWith("Trick"))
+    );
     show("kills", game.kills);
-    show("ammo", !gun() ? "" : game.reload ? "ЗАРЯДКА…" : game.ammo + " / "+game.weapon.capacity);
-    const o=game.objective;
-    let mission="";
-    if(game.mode==="race"){
-      mission="ГОНКА   "+Math.min(game.kills+1,ladder.length)+" / "+ladder.length+"   ·   "+(game.kills>=ladder.length-1?"Финал с ножом":game.weapon.name);
+    show(
+      "ammo",
+      !gun()
+        ? ""
+        : game.reload
+          ? "ЗАРЯДКА…"
+          : game.ammo + " / " + game.weapon.capacity,
+    );
+    const o = game.objective;
+    let mission = "";
+    if (game.mode === "race") {
+      mission =
+        "ГОНКА   " +
+        Math.min(game.kills + 1, ladder.length) +
+        " / " +
+        ladder.length +
+        "   ·   " +
+        (game.kills >= ladder.length - 1 ? "Финал с ножом" : game.weapon.name);
     }
-    if(o.root.visible) mission=Math.max(0,Math.ceil(o.timer))+" с   /   "+o.hint.replace("{use}",mobile?"«Точка»":bindings.use.replace(/^Key/,""));
-    show("mission",mission);
-    document.querySelector('[data-act=use]').hidden=o.stage!=="carry";
-    document.querySelector('[data-act=aim]').classList.toggle("active",touchAim);
+    if (o.root.visible)
+      mission =
+        Math.max(0, Math.ceil(o.timer)) +
+        " с   /   " +
+        o.hint.replace(
+          "{use}",
+          mobile ? "«Точка»" : bindings.use.replace(/^Key/, ""),
+        );
+    show("mission", mission);
+    document.querySelector("[data-act=use]").hidden = o.stage !== "carry";
+    document
+      .querySelector("[data-act=aim]")
+      .classList.toggle("active", touchAim);
     show("chain", player.hops > 1 ? "BHOP ×" + player.hops : "");
     $("health").style.setProperty("--hp", game.hp + "%");
   }
@@ -468,11 +556,23 @@ function startGame(renderer) {
     cameraKick *= Math.exp(-dt * 16);
     camera.rotation.set(player.pitch + cameraKick, player.yaw, 0);
     const rush = settings.motion ? Math.max(0, speed - 8) * 0.51 : 0;
-    const aiming=active && !game.dead && gun() && !game.reload && !view.pending && (touchAim || (!mobile && down("aim"))) && (!view.gun?.action || view.gun.action==="Fire");
-    zoom=T.MathUtils.damp(zoom,aiming?game.weapon.zoom:1,18,dt);
-    scoped=aiming && game.weapon.zoom>=2;
-    $("scope").hidden=!scoped;
-    camera.fov=T.MathUtils.damp(camera.fov,(settings.fov+rush)/zoom,16,dt);
+    const aiming =
+      active &&
+      !game.dead &&
+      gun() &&
+      !game.reload &&
+      !view.pending &&
+      (touchAim || (!mobile && down("aim"))) &&
+      (!view.gun?.action || view.gun.action === "Fire");
+    zoom = T.MathUtils.damp(zoom, aiming ? game.weapon.zoom : 1, 18, dt);
+    scoped = aiming && game.weapon.zoom >= 2;
+    $("scope").hidden = !scoped;
+    camera.fov = T.MathUtils.damp(
+      camera.fov,
+      (settings.fov + rush) / zoom,
+      16,
+      dt,
+    );
     camera.updateProjectionMatrix();
     const pose = {
       speed: active ? speed : 0,
@@ -492,24 +592,30 @@ function startGame(renderer) {
       pose,
     );
     if (active) {
-      game.update(dt, gun() && !view.pending,down("use"));
+      if (practice.visible) patrols.update(dt, player);
+      game.update(dt, gun() && !view.pending, down("use"));
       if (!game.dead && !view.pending && view.offset < 0.23) {
         if (reloadQueued && game.cooldown <= 0 && view.gun.ready()) {
           game.beginReload();
           reloadQueued = false;
         }
         if (attackQueued || down("shoot")) {
-          if (!gun() || view.gun.ready()) {
+          const busy =
+            !gun() &&
+            view.anim?.action.isRunning() &&
+            !view.anim.action.getClip().name.startsWith("Idle");
+          if (!busy && (!gun() || view.gun.ready())) {
             if (
               game.attack(
                 gun(),
                 camera.position,
                 camera.getWorldDirection(direction),
+                practice.visible ? practice : null,
               )
             )
               view.update(0, pose);
             attackQueued = false;
-          } else attackQueued = true;
+          } else attackQueued = !busy;
         } else if (down("trick")) gesture("Trick");
       }
       status();
@@ -517,7 +623,7 @@ function startGame(renderer) {
     deltaX = deltaY = 0;
     renderer.clear();
     renderer.render(scene, camera);
-    if(!scoped)view.render(renderer);
+    if (!scoped) view.render(renderer);
     frames++;
     hud += real;
     if (hud >= 0.25) {

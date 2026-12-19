@@ -137,7 +137,7 @@ test("All knife gestures settle without a discontinuity", () => {
   for (const item of collection) {
     const a = new Animator(item.type);
     a.update(1, false, false);
-    for (const gesture of ["Trick","Trick","Trick","Inspect","Slash"]) {
+    for (const gesture of ["Trick", "Trick", "Trick", "Inspect", "Slash"]) {
       assert(a.play(gesture));
       let angle = 0;
       for (let n = 0; n < 240; n++) {
@@ -170,13 +170,13 @@ test("A thrown Deagle separates from its grip, is caught and can fire", () => {
   const rest = gun.prop.position.clone();
   for (let count = 0; count < 2; count++) {
     assert(gun.play("Trick"));
-    tick(0.66/.7);
+    tick(0.66 / 0.7);
     assert(gun.prop.position.distanceTo(gun.grip) > 0.44);
     assert(gun.open > 0.9);
     if (count === 1) {
       assert(!gun.ready());
       tick(0.12);
-    } else tick(0.78/.7);
+    } else tick(0.78 / 0.7);
     assert(gun.ready());
     assert(gun.prop.position.distanceTo(rest) < 0.001);
     assert.equal(gun.open, 0);
@@ -189,78 +189,87 @@ test("A thrown Deagle separates from its grip, is caught and can fire", () => {
   assert(gun.prop.position.distanceTo(rest) < 0.001);
 });
 
-import {firearms} from "../src/catalog.js";
-import {Longarm} from "../src/longarm.js";
-import {ladder} from "../src/combat.js";
+import { firearms } from "../src/catalog.js";
+import { Longarm } from "../src/longarm.js";
+import { ladder } from "../src/combat.js";
 
-test("Every long arm keeps both sockets on the model and has an independent magazine",()=>{
-  const {game,shoot}=fixture();
+test("Every long arm keeps both sockets on the model and has an independent magazine", () => {
+  const { game, shoot } = fixture();
   game.setMode("practice");
-  for(const d of firearms.slice(1)){
+  for (const d of firearms.slice(1)) {
     game.equip(d);
-    game.update(1,true);
+    game.update(1, true);
     assert(shoot());
-    assert.equal(game.ammo,d.capacity-1);
-    const gun=new Longarm(new Scene(),d);
-    const right={mount:new Object3D(),pose(){}}, left={mount:new Object3D(),pose(){}};
-    for(const action of ["Trick","Inspect","Reload","Fire"]){
+    assert.equal(game.ammo, d.capacity - 1);
+    const gun = new Longarm(new Scene(), d);
+    const right = { mount: new Object3D(), pose() {} },
+      left = { mount: new Object3D(), pose() {} };
+    for (const action of ["Trick", "Inspect", "Reload", "Fire"]) {
       assert(gun.play(action));
-      for(let n=0;n<230;n++){
-        gun.update(1/60,right,left,{x:0,y:0,z:-1.14,bank:0,pitch:0,display:0,clock:0});
-        assert(right.mount.position.distanceTo(gun.prop.position)<.19);
-        assert(left.mount.position.distanceTo(gun.prop.position)<1.2);
+      for (let n = 0; n < 230; n++) {
+        gun.update(1 / 60, right, left, {
+          x: 0,
+          y: 0,
+          z: -1.14,
+          bank: 0,
+          pitch: 0,
+          display: 0,
+          clock: 0,
+        });
+        assert(right.mount.position.distanceTo(gun.prop.position) < 0.19);
+        assert(left.mount.position.distanceTo(gun.prop.position) < 1.2);
       }
     }
   }
   game.equip(firearms[0]);
-  assert.equal(game.ammo,7);
+  assert.equal(game.ammo, 7);
   game.equip(firearms[1]);
-  assert.equal(game.ammo,firearms[1].capacity-1);
+  assert.equal(game.ammo, firearms[1].capacity - 1);
 });
-test("Race advances once per elimination and ends on the knife stage",()=>{
-  const {game,shoot,events}=fixture();
+test("Race advances once per elimination and ends on the knife stage", () => {
+  const { game, shoot, events } = fixture();
   game.setMode("race");
-  for (const [i,d] of ladder.entries()){
-    if(d)game.equip(d);
-    game.update(1,!!d);
+  for (const [i, d] of ladder.entries()) {
+    if (d) game.equip(d);
+    game.update(1, !!d);
     game.clear();
-    const b=game.bots[0];
-    b.hp=1;
-    b.root.visible=true;
-    b.p.set(0,0,27);
-    game.alive=1;
-    assert(shoot(undefined,!!d));
-    game.update(.3,!!d);
-    assert.equal(game.kills,i+1);
+    const b = game.bots[0];
+    b.hp = 1;
+    b.root.visible = true;
+    b.p.set(0, 0, 27);
+    game.alive = 1;
+    assert(shoot(undefined, !!d));
+    game.update(0.3, !!d);
+    assert.equal(game.kills, i + 1);
   }
-  assert.equal(events.filter(e=>e==="advance").length,firearms.length);
+  assert.equal(events.filter((e) => e === "advance").length, firearms.length);
   assert(events.includes("win"));
 });
-test("Bomb drops, can be picked up and armed, then must be defended",()=>{
-  const {game,player,shoot,events}=fixture();
+test("Bomb drops, can be picked up and armed, then must be defended", () => {
+  const { game, player, shoot, events } = fixture();
   game.setMode("bomb");
-  game.update(.01,true);
-  const o=game.objective;
+  game.update(0.01, true);
+  const o = game.objective;
   assert(o.carrier);
   shoot();
-  assert.equal(o.stage,"drop");
+  assert.equal(o.stage, "drop");
   player.p.copy(o.core.position).setY(0);
-  game.update(.01,true);
-  assert.equal(o.stage,"carry");
+  game.update(0.01, true);
+  assert.equal(o.stage, "carry");
   player.p.copy(o.sites[0].position);
-  o.update(1,game,true);
-  o.update(.01,game,false);
-  assert.equal(o.progress,0);
-  o.update(1.55,game,true);
-  assert.equal(o.stage,"defend");
+  o.update(1, game, true);
+  o.update(0.01, game, false);
+  assert.equal(o.progress, 0);
+  o.update(1.55, game, true);
+  assert.equal(o.stage, "defend");
   game.clear();
-  o.update(16.1,game,false);
+  o.update(16.1, game, false);
   assert(events.includes("win"));
   game.reset();
-  o.stage="defend";
-  o.site=o.sites[0];
-  game.bots[0].root.visible=true;
+  o.stage = "defend";
+  o.site = o.sites[0];
+  game.bots[0].root.visible = true;
   game.bots[0].p.copy(o.core.position);
-  o.update(4.1,game,false);
+  o.update(4.1, game, false);
   assert(events.includes("defeat"));
 });

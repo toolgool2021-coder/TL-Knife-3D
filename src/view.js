@@ -1,6 +1,7 @@
 import * as T from "./vendor/three.js";
 import { Longarm } from "./longarm.js";
 import { Deagle } from "./deagle.js";
+import { Trail } from "./trail.js";
 import { Ribbon } from "./ribbon.js";
 import { hand } from "./hands.js";
 import { weapon } from "./models.js";
@@ -39,6 +40,7 @@ export class View {
     key.position.set(-2, 4, 3);
     this.scene.add(key);
     this.ribbon = new Ribbon(this.scene);
+    this.offhandTrail = new Trail(this.scene);
     this.right = hand(this.scene, -1);
     this.left = hand(this.scene, 1);
     this.locomotion = new Locomotion();
@@ -67,13 +69,21 @@ export class View {
   }
   swap(d) {
     this.ribbon.samples.length = 0;
+    this.offhandTrail.update(this.clock, null);
     this.anim?.dispose();
     if (this.model) this.model.prop.visible = false;
     if (this.twin) this.twin.prop.visible = false;
     this.data = d;
     if (d.capacity) {
-      if(!this.cache.has(d.type))this.cache.set(d.type,d.type==="deagle"?new Deagle(this.scene):new Longarm(this.scene,d));
-      this.gun=this.cache.get(d.type);
+      const id = d.type === "deagle" && this.solar ? "solar" : d.type;
+      if (!this.cache.has(id))
+        this.cache.set(
+          id,
+          d.type === "deagle"
+            ? new Deagle(this.scene, this.solar)
+            : new Longarm(this.scene, d),
+        );
+      this.gun = this.cache.get(id);
       this.model = this.gun;
       this.gun.reset();
       this.gun.prop.visible = true;
@@ -89,7 +99,7 @@ export class View {
       this.twin ??= weapon(this.left.socket, d);
       this.twin.prop.visible = true;
     }
-    this.anim = new Animator(d.type);
+    this.anim = new Animator(d.type, { play: (cue) => this.onCue?.(cue) });
   }
   play(name) {
     if (!this.pending) return (this.anim || this.gun).play(name);
@@ -174,7 +184,12 @@ export class View {
       const spinning =
         (action === "Trick" && t > 0.28 && t < 1.04) ||
         (action === "Inspect" && t > 0.68 && t < 1.32);
-      this.ribbon.update(dt, motion && spinning ? prop : null, this.gun.tip||0.63, 0.325);
+      this.ribbon.update(
+        dt,
+        motion && spinning ? prop : null,
+        this.gun.tip || 0.63,
+        0.325,
+      );
       return;
     }
     for (const [h, sign] of [
@@ -221,6 +236,11 @@ export class View {
         h.mount.position.y += spinPose * 0.137;
         h.mount.rotateX(-0.39 + 0.38 * spinPose);
       } else h.mount.rotateX(-0.13);
+      if(main && this.data.type==="m9"){
+        // Leave space for the pommel above the lower-right HUD.
+        h.mount.position.x-=.055;
+        h.mount.position.z-=.102;
+      }
       if (preview && main) {
         h.mount.position.x += 0.18;
         h.mount.position.y += 0.16;
@@ -286,13 +306,18 @@ export class View {
     if (!slash && this.offset < 0.01 && !preview) this.frameBlade();
     this.ribbon.update(
       dt,
-      motion && (slash || p.open > 0.43) ? model.pivot : null,
+      motion && (slash || p.open > 0.31) ? model.pivot : null,
       this.data.stations.at(-1)[0],
       this.data.stations.at(-1)[1],
     );
     if (paired) {
       this.twin.prop.rotation.y = -p.support * 0.48;
-      this.twin.prop.rotation.z = p.roll * 0.45;
+      this.twin.prop.rotation.z = p.roll * 0.45 - spin;
+      this.offhandTrail.update(
+        this.clock,
+        motion && (slash || stage > 0.23) ? this.twin.pivot : null,
+        [this.data.stations.at(-1)[0], 0, 0],
+      );
     }
   }
   frameBlade() {

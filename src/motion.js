@@ -14,9 +14,6 @@ const channels = [
 ];
 const poses = {
   rest: [],
-  windup: [-0.17, -0.052, 0.5, 0.97, 0.38],
-  strike: [0.62, 0.29, -1.31, -0.73, 0.57],
-  follow: [0.35, 0.07, -0.66, -0.25, -0.32],
   show: [0.23, 0.17, 0.23, -0.58, 0.17, 0, 0, 0.12, 0, 0.28],
   reverse: [0.18, 0.19, -0.18, 0.91, -0.24, 0, 0, 0.08, 0, 0.43],
   balance: [0.25, 0.22, 0.45, -0.12, 0.43, 0, 0.018, 0.26, 0, 0.52],
@@ -35,97 +32,38 @@ const poses = {
   flat: [0.24, 0.14, -0.14, -1.19, 0.38, 0, 0, 0.07, 0, 0.54],
   dip: [0.04, -0.04, 0.47, 0.17, -0.35, 0, 0, 0.11, 0, 0.21],
 };
-const scripts = {
-  butterfly: [
-    "shut snap show reverse",
-    "shut curl fan orbit catch",
-    "curl fan orbit catch shut snap",
-  ],
-  ring: [
-    "balance show flat reverse",
-    "balance curl orbit catch",
-    "reach curl fan orbit catch",
-  ],
-  m9: [
-    "reach flat show balance",
-    "dip loft float catch",
-    "reach balance loft float catch",
-  ],
-  bayonet: [
-    "point show reverse",
-    "reach loft catch",
-    "flat dip loft float catch",
-  ],
-  skeleton: [
-    "flat balance reach",
-    "point curl fan catch",
-    "balance curl orbit catch",
-  ],
-  talon: ["reverse flat point", "dip curl orbit catch", "flat fan orbit catch"],
-  flip: ["shut snap flat", "dip shut snap point", "reverse shut snap reach"],
-  gut: ["point flat reach", "low reach point dip", "reach reverse point flat"],
-  huntsman: [
-    "reach point reverse",
-    "dip cross flat",
-    "low balance cross reverse",
-  ],
-  bowie: [
-    "low reach flat balance",
-    "reach dip loft catch",
-    "dip reach loft float catch",
-  ],
-  stiletto: [
-    "shut point flat",
-    "shut snap point reverse",
-    "reach shut point balance",
-  ],
-  ursus: [
-    "flat reverse balance",
-    "low loft catch",
-    "reverse dip loft float catch",
-  ],
-  navaja: [
-    "shut show reverse",
-    "reach shut snap flat",
-    "balance shut snap reverse",
-  ],
-  pair: [
-    "cross reverse reach",
-    "dip cross point reach",
-    "reach cross low balance cross",
-  ],
-  classic: [
-    "balance flat reverse",
-    "point dip cross flat",
-    "reverse reach loft catch",
-  ],
-  kukri: [
-    "low flat balance point",
-    "dip reach cross low",
-    "balance dip cross reverse reach",
-  ],
+const inspections = {
+  butterfly: ["shut snap show reverse", "curl fan orbit catch shut snap"],
+  ring: ["balance show flat reverse", "reach curl fan orbit catch"],
+  m9: ["reach flat show balance", "reach balance loft float catch"],
+  bayonet: ["point show reverse", "flat dip loft float catch"],
+  skeleton: ["flat balance reach", "balance curl orbit catch"],
+  talon: ["reverse flat point", "flat fan orbit catch"],
+  flip: ["shut snap flat", "reverse shut snap reach"],
+  gut: ["point flat reach", "reach reverse point flat"],
+  huntsman: ["reach point reverse", "low balance cross reverse"],
+  bowie: ["low reach flat balance", "dip reach loft float catch"],
+  stiletto: ["shut point flat", "reach shut point balance"],
+  ursus: ["flat reverse balance", "reverse dip loft float catch"],
+  navaja: ["shut show reverse", "balance shut snap reverse"],
+  pair: ["cross reverse reach", "reach cross low balance cross"],
+  classic: ["balance flat reverse", "reverse reach loft catch"],
+  kukri: ["low flat balance point", "balance dip cross reverse reach"],
 };
-function clip(name, words, duration, direction = 1) {
+
+function clip(name, words, duration) {
   const frames = ["rest", ...words.split(" "), "rest"];
-  const weights = frames.map((_, i) =>
-    i === 0
-      ? 0
-      : i === frames.length - 1
-        ? 1
-        : i === 1
-          ? 0.13
-          : i === frames.length - 2
-            ? 0.79
-            : 0.13 + (i - 1) * (0.66 / (frames.length - 3)),
-  );
-  const times = weights.map((v) => v * duration);
+  const times = frames.map((_, i) => {
+    if (!i) return 0;
+    if (i === frames.length - 1) return duration;
+    if (frames.length === 3) return duration / 2;
+    return duration * (0.13 + ((i - 1) * 0.66) / (frames.length - 3));
+  });
   const tracks = channels.map((c, j) => {
     const values = frames.map((p) => poses[p][j] || 0);
     if (c === "spin") {
-      let loops=0;
       for (let i = 1; i < values.length; i++) {
-        if(frames[i]==="catch")loops++;
-        values[i]=direction*((frames[i]==="catch"?0:values[i])-loops*2*Math.PI);
+        if (values[i - 1] < -3 && !values[i]) values[i] = -2 * Math.PI;
       }
     }
     return new T.NumberKeyframeTrack(
@@ -138,53 +76,62 @@ function clip(name, words, duration, direction = 1) {
   return new T.AnimationClip(name, duration, tracks);
 }
 export class Animator {
-  constructor(type) {
+  constructor(type, sound = { play() {} }) {
+    this.type = type;
+    this.sound = sound;
     this.node = new T.Object3D();
     channels.forEach((k) => (this.node[k] = 0));
     this.mixer = new T.AnimationMixer(this.node);
-    const [inspect, trick, rare] = scripts[type];
+    const [inspect, rare] = inspections[type];
     this.clips = {
-      Equip: clip("Equip", "low dip", 0.57),
-      Inspect: clip("Inspect", inspect, 3.63),
-      "Inspect Rare": clip("Inspect Rare", rare, 4.13),
-      Trick: clip("Trick", trick, 1.84),
+      Equip: clip("Equip", "low dip", 0.35),
+      Inspect: clip("Inspect", inspect, 3.64),
+      "Inspect Rare": clip("Inspect Rare", rare, 4.31),
+      Trick: clip("Trick", "low reach balance dip", 1.87),
+      "Trick Alternate": clip(
+        "Trick Alternate",
+        "dip show reach balance low",
+        2.27,
+      ),
       "Idle Variant": clip("Idle Variant", "show", 3.1),
     };
     this.clips["Inspect Alternate"] = clip(
       "Inspect Alternate",
       inspect.split(" ").reverse().join(" "),
-      3.82,
+      3.79,
     );
     this.clips["Idle Drift"] = clip(
       "Idle Drift",
       type === "bayonet" ? "reverse" : type === "m9" ? "balance" : "dip",
       2.9,
     );
-    this.clips.Slash = clip("Slash", "windup strike follow", 0.39);
-    this.clips["Trick Alternate"] = clip(
-      "Trick Alternate",
-      type === "pair" ? "reach cross point" : "dip loft float catch",
-      2.15,
-      -1,
+    this.clips["Trick Combo"] = clip(
+      "Trick Combo",
+      "dip show balance reach reverse point dip",
+      3.61,
     );
-    this.clips["Trick Combo"]=clip("Trick Combo",type==="pair"?"point cross balance reach reverse cross":"dip loft float catch balance curl fan orbit catch",3.54);
-    this.idles = 0;
-    this.time = 0;
-    this.count = 0;
+    this.clips.Slash = clip("Slash", "point cross low", 0.44);
+    for (const clip of Object.values(this.clips))
+      if (clip.name.startsWith("Trick"))
+        clip.lift = clip.tracks[1].createInterpolant();
+    this.idles = this.time = this.count = this.tricks = 0;
     this.play("Equip");
+  }
+  get equipping() {
+    return this.action.getClip().name === "Equip" && this.action.isRunning();
   }
   play(name) {
     if (
-      name !== "Slash" &&
       this.action?.isRunning() &&
       !this.action.getClip().name.startsWith("Idle")
     )
-      return;
+      return false;
     if (name === "Trick") {
-      this.tricks = (this.tricks || 0) + 1;
-      if(this.tricks%3===0)name="Trick Combo";
-      else if(this.tricks%3===2)name="Trick Alternate";
+      this.tricks++;
+      if (this.tricks % 3 === 2) name = "Trick Alternate";
+      if (this.tricks % 3 === 0) name = "Trick Combo";
     }
+    if (name === "Slash") this.sound.play("slash");
     if (name === "Inspect") {
       this.count++;
       if (this.count % 5 === 0) name = "Inspect Rare";
@@ -194,7 +141,7 @@ export class Animator {
     a.reset().setLoop(T.LoopOnce, 1);
     a.clampWhenFinished = true;
     if (this.action && this.action !== a && this.action.isRunning())
-      a.crossFadeFrom(this.action, name === "Slash" ? 0.085 : 0.19, false);
+      a.crossFadeFrom(this.action, 0.19, false);
     else if (this.action && this.action !== a) this.action.stop();
     a.play();
     this.action = a;
@@ -202,7 +149,45 @@ export class Animator {
     return true;
   }
   update(dt, idle, enabled) {
+    const prev = this.action.time;
     this.mixer.update(dt);
+    const { name, duration } = this.action.getClip();
+    if (name.startsWith("Trick")) {
+      const t = this.action.time / duration,
+        p = this.node;
+      const smooth = T.MathUtils.smoothstep;
+      const loop = ["ring", "talon", "skeleton"].includes(this.type);
+      const fan = this.type === "butterfly";
+      const second = name === "Trick Alternate";
+      const combo = name === "Trick Combo",
+        phase = combo ? (t < 0.5 ? t * 2 : t * 2 - 1) : t;
+      const air = T.MathUtils.clamp((phase - 0.22) / 0.54, 0, 1);
+      const reach = smooth(air, 0, 0.17) - smooth(air, 0.83, 1);
+      const arc = 4 * air * (1 - air);
+      const catchDip = Math.sin(Math.PI * smooth(phase, 0.76, 0.94));
+      // Spin under a finger on ring handles, or release for a free flip.
+      p.spin =
+        (second || (combo && t >= 0.5) ? 4 : -2) *
+        Math.PI *
+        (loop ? smooth(air, 0, 1) : air);
+      if (combo && t >= 0.5) p.spin -= Math.PI * 2;
+      p.toss = loop ? 0 : arc * (fan && !second ? 0.37 : 0.42);
+      if (t < 1)
+        p.lift =
+          (loop ? 0.1 : -0.08) * arc -
+          0.077 * catchDip +
+          this.action.getClip().lift.evaluate(this.action.time)[0];
+      p.open = reach * (loop ? 0.4 : 0.8);
+      if (fan) {
+        p.hinge =
+          0.94 * (smooth(t, 0.03, 0.2) - smooth(t, 0.23, 0.41)) +
+          0.65 * (smooth(t, 0.5, 0.68) - smooth(t, 0.68, 0.81));
+      } else if (["flip", "navaja", "stiletto"].includes(this.type)) {
+        p.hinge = smooth(t, 0.07, 0.24) - smooth(t, 0.55, 0.75);
+      }
+      if (prev < 0.22 * duration && t >= 0.22) this.sound.play("toss");
+      if (prev < 0.76 * duration && t >= 0.76) this.sound.play("catch");
+    }
     this.time = idle ? this.time + dt : 0;
     if (enabled && this.time > 8 && !this.action.isRunning())
       this.play(++this.idles % 2 ? "Idle Variant" : "Idle Drift");

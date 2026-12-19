@@ -53,7 +53,8 @@ export function drone(scene) {
   const root = group(scene),
     rig = group(root),
     body = group(rig),
-    arms = [], legs=[];
+    arms = [],
+    legs = [];
   root.visible = false;
   const shadow = mesh(root, shadowGeometry, shadowPaint);
   shadow.rotation.x = -Math.PI / 2;
@@ -78,21 +79,21 @@ export function drone(scene) {
     armor(g, neon, 0, -0.682, 0, 0.17, 0.053, 0.17);
     armor(body, alloy, 0.32 * side, 1.79, -0.011, 0.085, 0.232, 0.22);
   }
-  for (const side of [-1,1]){
-    const hip=group(rig,.178*side,.632,0);
-    const knee=group(hip,0,-.266,0);
-    armor(hip,alloy,0,-.124,0,.216,.234,.238);
-    armor(knee,shell,0,-.076,.08,.172,.174,.181);
-    armor(knee,trim,0,-.159,0,.167,.219,.198);
-    armor(knee,alloy,0,-.279,.077,.221,.102,.322);
-    legs.push({hip,knee});
+  for (const side of [-1, 1]) {
+    const hip = group(rig, 0.178 * side, 0.632, 0);
+    const knee = group(hip, 0, -0.266, 0);
+    armor(hip, alloy, 0, -0.124, 0, 0.216, 0.234, 0.238);
+    armor(knee, shell, 0, -0.076, 0.08, 0.172, 0.174, 0.181);
+    armor(knee, trim, 0, -0.159, 0, 0.167, 0.219, 0.198);
+    armor(knee, alloy, 0, -0.279, 0.077, 0.221, 0.102, 0.322);
+    legs.push({ hip, knee });
   }
-  const barrel=group(body,-.41,1.163,.476);
-  armor(barrel,alloy,0,0,0,.233,.235,.619);
-  armor(barrel,trim,0,.017,.351,.148,.154,.206);
-  armor(barrel,light,0,.017,.459,.085,.085,.016);
-  const charge = mesh(barrel,ball,light);
-  charge.position.set(0,.017,.531);
+  const barrel = group(body, -0.41, 1.163, 0.476);
+  armor(barrel, alloy, 0, 0, 0, 0.233, 0.235, 0.619);
+  armor(barrel, trim, 0, 0.017, 0.351, 0.148, 0.154, 0.206);
+  armor(barrel, light, 0, 0.017, 0.459, 0.085, 0.085, 0.016);
+  const charge = mesh(barrel, ball, light);
+  charge.position.set(0, 0.017, 0.531);
   return {
     root,
     p: root.position,
@@ -103,20 +104,20 @@ export function drone(scene) {
     charge,
     shadow,
     animate(time, moving) {
-      const stride=time*8.3+this.id;
-      const bob = Math.sin(stride*2)*.017*moving;
-      legs.forEach(({hip,knee},index)=>{
-        const swing=Math.sin(stride+index*Math.PI)*moving;
-        hip.rotation.x=swing*.44-.085;
-        knee.rotation.x=.14+Math.max(0,-swing)*.46;
+      const stride = time * 8.3 + this.id;
+      const bob = Math.sin(stride * 2) * 0.017 * moving;
+      legs.forEach(({ hip, knee }, index) => {
+        const swing = Math.sin(stride + index * Math.PI) * moving;
+        hip.rotation.x = swing * 0.44 - 0.085;
+        knee.rotation.x = 0.14 + Math.max(0, -swing) * 0.46;
       });
-      barrel.position.z=.476-Math.max(0,this.attack-2.8)*.069;
+      barrel.position.z = 0.476 - Math.max(0, this.attack - 2.8) * 0.069;
 
       this.rig.position.y = bob;
       this.shadow.scale.setScalar(0.95 - bob * 1.7);
       this.arms.forEach(
         (arm, i) =>
-          (arm.rotation.x = -.76 + 0.13 * Math.sin(time * 4 + i * Math.PI)),
+          (arm.rotation.x = -0.76 + 0.13 * Math.sin(time * 4 + i * Math.PI)),
       );
       this.body.rotation.x = this.reaction * -0.26 + moving * 0.083;
       this.chest.material =
