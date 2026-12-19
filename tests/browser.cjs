@@ -4,7 +4,9 @@ const { mkdirSync } = require("node:fs");
 
 (async () => {
   const browser = await chromium.launch({
-    channel: "chrome",
+    ...(process.env.CHROME_PATH
+      ? { executablePath: process.env.CHROME_PATH }
+      : { channel: "chrome" }),
     args: [
       "--use-angle=swiftshader",
       "--enable-unsafe-swiftshader",
@@ -27,9 +29,9 @@ const { mkdirSync } = require("node:fs");
         if (message.type() === "error" && !message.text().includes("404"))
           errors.push(message.text());
       });
-      await page.goto("http://127.0.0.1:8111");
+      await page.goto(process.env.TEST_URL || "http://127.0.0.1:8111");
       await page.waitForFunction(
-        () => document.querySelector("#name").textContent === "Butterfly Knife",
+        () => document.querySelector("#name").textContent === "Deagle",
       );
       await page.click('[data-tab="inventory"]');
       assert.equal(await page.locator("#cards button").count(), 16);
@@ -41,7 +43,30 @@ const { mkdirSync } = require("node:fs");
         );
       }
       await page.locator("#cards button").first().click();
+      await page.click("#pistol");
       await page.click("#resume");
+      await page.waitForFunction(
+        () => document.querySelector("#ammo").textContent === "7 / 7",
+      );
+      if (touch) await page.tap('[data-act="shoot"]');
+      else await page.mouse.click(480, 270);
+      await page.waitForFunction(
+        () => document.querySelector("#ammo").textContent === "6 / 7",
+      );
+      if (touch) await page.tap('[data-act="reload"]');
+      else await page.keyboard.press("r");
+      await page.waitForFunction(
+        () => document.querySelector("#ammo").textContent === "7 / 7",
+      );
+      await page.screenshot({
+        path: "captures/" + (touch ? "touch" : "desktop") + "-arena.png",
+      });
+      if (touch) await page.tap('[data-act="switch"]');
+      else await page.keyboard.press("e");
+      await page.waitForFunction(
+        () => document.querySelector("#name").textContent === "Butterfly Knife",
+      );
+      console.log("Deagle, reload and quick switch passed");
       if (!touch) {
         await page.keyboard.press("CapsLock");
         await page.keyboard.down("w");

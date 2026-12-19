@@ -239,6 +239,13 @@ export function arena(scene) {
       o.updateMatrix();
     }
   }
+  // Stepped coping and recessed courses on the long sun-facing wall.
+  for(const [y,w,h,m] of [[.46,3.4,.92,stone],[1.03,3.48,.16,stone2],[8.38,3.24,.2,stone],[8.86,3.54,.39,roof]])
+    box(22,y,17,w,h,29.25,m,false);
+  for(let i=0;i<8;i++){
+    box(22,4.3,3+i*4,3.43,8,.68,stone,false);
+    box(22,7.96,3+i*4,3.62,.32,.9,stone2,false);
+  }
   // Ironwork, plank joints and masonry at the central gate.
   for (const x of [-6, 6]) {
     for (let i = 1; i < 8; i++)

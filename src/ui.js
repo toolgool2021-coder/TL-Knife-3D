@@ -1,4 +1,4 @@
-import { collection } from "./catalog.js";
+import { collection, loadout, firearms } from "./catalog.js";
 export const $ = (id) => document.getElementById(id);
 const defaults = {
   forward: "KeyW",
@@ -11,6 +11,10 @@ const defaults = {
   run: "CapsLock",
   inspect: "KeyF",
   trick: "KeyQ",
+  switch: "KeyE",
+  reload: "KeyR",
+  use: "KeyG",
+  shop:"KeyB",
   inventory: "KeyI",
   pause: "Escape",
 };
@@ -26,6 +30,10 @@ const titles = {
   run: "Бег",
   inspect: "Осмотр",
   trick: "Трюк",
+  switch: "Оружие / нож",
+  reload: "Перезарядка",
+  use: "Установка",
+  shop:"Магазин",
   inventory: "Коллекция",
   pause: "Пауза",
 };
@@ -40,7 +48,9 @@ export const settings = {
   weaponFov: 54,
   sensitivity: 100,
   button: 51,
-  motion: true,
+  motion: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+  mode: "waves",
+  audio: true,
   ...saved.settings,
 };
 export const bindings = { ...defaults, ...saved.bindings };
@@ -59,33 +69,63 @@ export function menu(tab) {
   $("cover").hidden = false;
   document.body.classList.add("menu");
   $("touch").hidden = true;
-  for (const name of ["home", "inventory", "settings"])
+  for (const name of ["home", "inventory", "settings","shop"])
     $(name).hidden = name !== tab;
   document
     .querySelectorAll("[data-tab]")
     .forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   $("resume").hidden = tab === "home";
-  $("hint").textContent = mobile
-    ? "Левый джойстик для движения. Проведи справа для обзора."
-    : label(bindings.inspect) +
-      "  Осмотр　 /　" +
-      label(bindings.trick) +
-      "  Трюк　 /　" +
-      label(bindings.inventory) +
-      "  Коллекция";
+  const [name,desc]=modes[settings.mode];
+  $("mode").textContent=name;
+  $("home").querySelector("p").textContent=desc;
+  document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===settings.mode)));
+  if(tab==="shop")renderShop();
+  $("hint").replaceChildren();
+  if (mobile)
+    $("hint").textContent =
+      "Удерживай прыжок для банихопа. Веди пальцем справа для обзора.";
+  else
+    for (const [key, title] of [
+      ["ЛКМ", "Атака"],
+      ["ПКМ","Прицел"],
+      ["shop","Магазин"],
+      ["switch", "Оружие / нож"],
+      ["reload", "Зарядить"],
+      ["trick", "Трюк"],
+      ["inspect", "Осмотр"],
+      ["jump", "Банихоп"],
+    ]) {
+      const chip = document.createElement("span"),
+        kbd = document.createElement("kbd");
+      kbd.textContent = bindings[key] ? label(bindings[key]) : key;
+      chip.append(kbd, title);
+      $("hint").append(chip);
+    }
 }
 export function choose(i) {
-  const d = collection[i];
+  selected=i;
+  if(!$("shop").hidden)renderShop();
+  const d = loadout[i];
+  $("pistol").classList.toggle("active", d.type === "deagle");
   $("name").textContent = d.name;
   $("finish").textContent = d.finish.toUpperCase();
   [...$("cards").children].forEach((b, j) =>
     b.classList.toggle("active", i === j),
   );
 }
-export function setupUI(select, apply) {
+export function setupUI(select, apply, modeChange) {
+  document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{
+    if(b.dataset.mode===settings.mode)return;
+    settings.mode=b.dataset.mode;
+    save();
+    modeChange();
+    menu("home");
+  });
+  setupShop(select);
   document
     .querySelectorAll("[data-tab]")
     .forEach((b) => (b.onclick = () => menu(b.dataset.tab)));
+  $("pistol").onclick = () => select(collection.length);
   collection.forEach((d, i) => {
     const b = document.createElement("button"),
       c = document.createElement("canvas");
@@ -116,12 +156,14 @@ export function setupUI(select, apply) {
     $("cards").append(b);
   });
   const options = [
+
+    ["audio", "Звуковые эффекты"],
     ["quality", "Графика", ["low", "medium", "high"]],
     ["fov", "Угол обзора", 60, 105],
     ["weaponFov", "Угол обзора рук", 45, 68],
     ["sensitivity", "Чувствительность", 30, 220],
     ["button", "Размер кнопок", 38, 65],
-    ["motion", "Фоновые анимации"],
+    ["motion", "Анимации и световые следы"],
   ];
   for (const [key, title, min, max] of options) {
     const row = document.createElement("label");
@@ -194,4 +236,57 @@ export function setupUI(select, apply) {
     },
     true,
   );
+}
+
+const modes={
+  waves:["Выживание  /  Волны","Сбивай роботов и зарабатывай очки на новое оружие. За каждую волну вернётся часть брони."],
+  practice:["Тренировка  /  Арсенал","Все модели доступны бесплатно. Отрабатывай трюки и прыжки без противников."],
+  race:["Гонка вооружений","Каждая победа над роботом меняет оружие. Пройди девять моделей и закончи гонку ножом."],
+  bomb:["Операция  /  Бомба","Сбей носителя, забери бомбу и доставь её на точку A или B. Защищай точку 16 секунд."]
+};
+if(!Object.hasOwn(modes,settings.mode))settings.mode="waves";
+let selected=collection.length;
+let account={credits:1000,owned:[]};
+try{
+  const old=JSON.parse(localStorage.getItem("tl-arsenal"));
+  if(Number.isSafeInteger(old?.credits) && Array.isArray(old.owned))account=old;
+}catch{}
+export function award(n){
+  account.credits+=n;
+  try{localStorage.setItem("tl-arsenal",JSON.stringify(account))}catch{}
+}
+export function available(d){
+  return !d.price || settings.mode==="practice" || account.owned.includes(d.type);
+}
+function setupShop(select){
+  for(const d of firearms){
+    const b=document.createElement("button");
+    b.dataset.weapon=d.type;
+    b.style.setProperty("--tint",d.color);
+    const title=document.createElement("b"), meta=document.createElement("small"), price=document.createElement("span");
+    title.textContent=d.name;
+    meta.textContent=d.category+" · "+d.capacity;
+    b.append(title,meta,price);
+    b.onclick=()=>{
+      if(!available(d)){
+        if(account.credits<d.price)return;
+        account.owned.push(d.type);
+        award(-d.price);
+      }
+      select(loadout.indexOf(d));
+      renderShop();
+    };
+    $("weapons").append(b);
+  }
+}
+function renderShop(){
+  const race=settings.mode==="race",practice=settings.mode==="practice";
+  $("wallet").textContent=practice?"Свободный доступ":account.credits+" ОЧК.";
+  $("storeNote").textContent=race?"В гонке оружие меняется автоматически.":practice?"Выбери любую модель для тренировки.":"За каждого робота +150 очков. Покупки сохраняются в этом браузере.";
+  [...$("weapons").children].forEach((b,i)=>{
+    const d=firearms[i],owned=available(d),active=loadout[selected]===d;
+    b.disabled=race || (!owned && d.price>account.credits);
+    b.classList.toggle("active",active);
+    b.lastElementChild.textContent=active?"В руках":race?"Этап "+(i+1):owned?"Взять":"Купить · "+d.price;
+  });
 }

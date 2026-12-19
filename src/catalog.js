@@ -218,3 +218,19 @@ export const collection = [
   color,
   stations,
 }));
+
+// Arcade stats use game units. All starter equipment and practice are free.
+export const firearms = [
+  // id, name, finish, category, colour, capacity, damage, interval, price, zoom
+  ["deagle","Deagle","Ion Shift","Пистолет","#40dcff",7,55,.335,0,1.2],
+  ["ak","AK-47","Red Eclipse","Автомат","#ff4729",30,38,.113,0,1.38],
+  ["pulse","ПП-19","Blue Rush","Пистолет-пулемёт","#279efc",48,22,.076,0,1.24],
+  ["m4","M4 Vector","Glacier","Карабин","#c2ecff",28,32,.094,750,1.58],
+  ["nova","Nova-8","Solar Flare","Дробовик","#ffad2e",8,110,.69,850,1.18],
+  ["vortex","Vortex P90","Ultraviolet","Пистолет-пулемёт","#bd6dff",50,24,.068,1100,1.25],
+  ["lynx","Lynx A9","Jade","Снайперская","#2fe9a4",5,130,.91,1250,3.45],
+  ["atlas","Atlas MG","Heavy Metal","Пулемёт","#f0c85f",75,34,.128,1400,1.4],
+  ["ion","Ion DMR","Rose Quartz","Марксманская","#f24c87",14,69,.305,1550,2.17]
+].map(([type,name,finish,category,color,capacity,damage,interval,price,zoom])=>({type,name,finish,category,color,capacity,damage,interval,price,zoom}));
+export const pistol = firearms[0];
+export const loadout = [...collection,...firearms];

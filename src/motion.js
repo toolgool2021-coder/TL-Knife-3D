@@ -14,6 +14,9 @@ const channels = [
 ];
 const poses = {
   rest: [],
+  windup: [-0.17, -0.052, 0.5, 0.97, 0.38],
+  strike: [0.62, 0.29, -1.31, -0.73, 0.57],
+  follow: [0.35, 0.07, -0.66, -0.25, -0.32],
   show: [0.23, 0.17, 0.23, -0.58, 0.17, 0, 0, 0.12, 0, 0.28],
   reverse: [0.18, 0.19, -0.18, 0.91, -0.24, 0, 0, 0.08, 0, 0.43],
   balance: [0.25, 0.22, 0.45, -0.12, 0.43, 0, 0.018, 0.26, 0, 0.52],
@@ -102,14 +105,29 @@ const scripts = {
     "balance dip cross reverse reach",
   ],
 };
-function clip(name, words, duration) {
+function clip(name, words, duration, direction = 1) {
   const frames = ["rest", ...words.split(" "), "rest"];
-  const weights=frames.map((_,i)=>i===0?0:i===frames.length-1?1:i===1?.13:i===frames.length-2?.79:.13+(i-1)*(.66/(frames.length-3)));
-  const times=weights.map(v=>v*duration);
+  const weights = frames.map((_, i) =>
+    i === 0
+      ? 0
+      : i === frames.length - 1
+        ? 1
+        : i === 1
+          ? 0.13
+          : i === frames.length - 2
+            ? 0.79
+            : 0.13 + (i - 1) * (0.66 / (frames.length - 3)),
+  );
+  const times = weights.map((v) => v * duration);
   const tracks = channels.map((c, j) => {
     const values = frames.map((p) => poses[p][j] || 0);
-    // A complete revolution returns to the same orientation. Continue on that branch.
-    if(c==="spin")for(let i=1;i<values.length;i++){const prev=values[i-1];if(values[i]===0&&prev< -3)values[i]=-Math.PI*2*Math.max(1,Math.round(-prev/(Math.PI*2)));else if(values[i]<0&&prev< -3)while(values[i]>prev+.5)values[i]-=Math.PI*2;}
+    if (c === "spin") {
+      let loops=0;
+      for (let i = 1; i < values.length; i++) {
+        if(frames[i]==="catch")loops++;
+        values[i]=direction*((frames[i]==="catch"?0:values[i])-loops*2*Math.PI);
+      }
+    }
     return new T.NumberKeyframeTrack(
       "." + c,
       times,
@@ -127,23 +145,29 @@ export class Animator {
     const [inspect, trick, rare] = scripts[type];
     this.clips = {
       Equip: clip("Equip", "low dip", 0.57),
-      Inspect: clip("Inspect", inspect, 2.65),
-      "Inspect Rare": clip("Inspect Rare", rare, 3.4),
-      Trick: clip("Trick", trick, 1.83),
+      Inspect: clip("Inspect", inspect, 3.63),
+      "Inspect Rare": clip("Inspect Rare", rare, 4.13),
+      Trick: clip("Trick", trick, 1.84),
       "Idle Variant": clip("Idle Variant", "show", 3.1),
     };
     this.clips["Inspect Alternate"] = clip(
       "Inspect Alternate",
       inspect.split(" ").reverse().join(" "),
-      3.05,
+      3.82,
     );
     this.clips["Idle Drift"] = clip(
       "Idle Drift",
       type === "bayonet" ? "reverse" : type === "m9" ? "balance" : "dip",
       2.9,
     );
-    this.clips.Slash = clip("Slash", "low cross", 0.52);
-    this.clips["Trick Alternate"] = clip("Trick Alternate",trick.split(" ").reverse().join(" "),2.3);
+    this.clips.Slash = clip("Slash", "windup strike follow", 0.39);
+    this.clips["Trick Alternate"] = clip(
+      "Trick Alternate",
+      type === "pair" ? "reach cross point" : "dip loft float catch",
+      2.15,
+      -1,
+    );
+    this.clips["Trick Combo"]=clip("Trick Combo",type==="pair"?"point cross balance reach reverse cross":"dip loft float catch balance curl fan orbit catch",3.54);
     this.idles = 0;
     this.time = 0;
     this.count = 0;
@@ -151,11 +175,16 @@ export class Animator {
   }
   play(name) {
     if (
+      name !== "Slash" &&
       this.action?.isRunning() &&
       !this.action.getClip().name.startsWith("Idle")
     )
       return;
-    if(name==="Trick"){this.tricks=(this.tricks||0)+1;if(this.tricks%2===0)name="Trick Alternate"}
+    if (name === "Trick") {
+      this.tricks = (this.tricks || 0) + 1;
+      if(this.tricks%3===0)name="Trick Combo";
+      else if(this.tricks%3===2)name="Trick Alternate";
+    }
     if (name === "Inspect") {
       this.count++;
       if (this.count % 5 === 0) name = "Inspect Rare";
@@ -165,11 +194,12 @@ export class Animator {
     a.reset().setLoop(T.LoopOnce, 1);
     a.clampWhenFinished = true;
     if (this.action && this.action !== a && this.action.isRunning())
-      a.crossFadeFrom(this.action, 0.19, false);
+      a.crossFadeFrom(this.action, name === "Slash" ? 0.085 : 0.19, false);
     else if (this.action && this.action !== a) this.action.stop();
     a.play();
     this.action = a;
     this.time = 0;
+    return true;
   }
   update(dt, idle, enabled) {
     this.mixer.update(dt);

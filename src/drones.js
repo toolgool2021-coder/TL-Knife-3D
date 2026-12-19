@@ -1,0 +1,209 @@
+import * as T from "./vendor/three.js";
+import { group, mat, mesh } from "./models.js";
+
+const alloy = mat("#303344", 0.38, 0.65),
+  trim = mat("#181c2a"),
+  shell = mat("#f14119", 0.35, 0.31),
+  light = new T.MeshBasicMaterial({ color: 0xffdf83, toneMapped: false }),
+  neon = new T.MeshBasicMaterial({ color: 0xff421b, toneMapped: false }),
+  intact = mat("#f5dfbe", 0.4, 0.42),
+  unit = new T.BoxGeometry(),
+  ball = new T.IcosahedronGeometry(1, 1);
+const shadowGeometry = new T.CircleGeometry(0.72, 24);
+const shadowPaint = new T.MeshBasicMaterial({
+  color: 0x190f1d,
+  transparent: true,
+  opacity: 0.34,
+  depthWrite: false,
+});
+const parts = new Map();
+function armor(parent, m, x, y, z, w, h, d) {
+  const k = [w, h, d].join();
+  if (!parts.has(k)) {
+    const a = w * 0.5,
+      b = h * 0.5,
+      c = Math.min(a, b) * 0.41;
+    const outline = [
+      [-a + c, -b],
+      [a - c, -b],
+      [a, -b + c],
+      [a, b - c],
+      [a - c, b],
+      [-a + c, b],
+      [-a, b - c],
+      [-a, -b + c],
+    ];
+    const geo = new T.ExtrudeGeometry(
+      new T.Shape(outline.map(([x, y]) => new T.Vector2(x, y))),
+      {
+        depth: d,
+        bevelEnabled: true,
+        bevelThickness: 0.018,
+        bevelSize: 0.018,
+        bevelSegments: 1,
+      },
+    );
+    parts.set(k, geo.translate(0, 0, -d / 2));
+  }
+  const o = mesh(parent, parts.get(k), m);
+  o.position.set(x, y, z);
+  return o;
+}
+export function drone(scene) {
+  const root = group(scene),
+    rig = group(root),
+    body = group(rig),
+    arms = [], legs=[];
+  root.visible = false;
+  const shadow = mesh(root, shadowGeometry, shadowPaint);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.014;
+  armor(body, alloy, 0, 1.05, 0, 0.74, 0.73, 0.5);
+  const chest = armor(body, intact, 0, 1.19, 0.18, 0.79, 0.38, 0.25);
+  armor(body, trim, 0, 1.04, 0.291, 0.42, 0.33, 0.12);
+  armor(body, neon, 0, 1.06, 0.37, 0.14, 0.14, 0.02).rotation.z = Math.PI / 4;
+  armor(body, trim, 0, 0.67, 0, 0.5, 0.23, 0.36);
+  armor(body, light, 0, 0.52, 0, 0.34, 0.044, 0.28);
+  armor(body, shell, 0, 1.789, 0, 0.616, 0.49, 0.52);
+  armor(body, trim, 0, 1.771, 0.249, 0.578, 0.27, 0.12);
+  armor(body, neon, 0, 1.783, 0.32, 0.451, 0.075, 0.019);
+  armor(body, light, 0, 1.781, 0.35, 0.215, 0.051, 0.014);
+  for (const side of [-1, 1]) {
+    const g = group(body, side * 0.524, 1.359, 0);
+    arms.push(g);
+    armor(g, alloy, 0, -0.256, 0, 0.243, 0.516, 0.319);
+    armor(g, shell, 0, 0, 0.018, 0.338, 0.286, 0.41);
+    armor(g, trim, 0, -0.486, 0.098, 0.261, 0.31, 0.438);
+    armor(g, light, 0, -0.487, 0.325, 0.098, 0.096, 0.015);
+    armor(g, neon, 0, -0.682, 0, 0.17, 0.053, 0.17);
+    armor(body, alloy, 0.32 * side, 1.79, -0.011, 0.085, 0.232, 0.22);
+  }
+  for (const side of [-1,1]){
+    const hip=group(rig,.178*side,.632,0);
+    const knee=group(hip,0,-.266,0);
+    armor(hip,alloy,0,-.124,0,.216,.234,.238);
+    armor(knee,shell,0,-.076,.08,.172,.174,.181);
+    armor(knee,trim,0,-.159,0,.167,.219,.198);
+    armor(knee,alloy,0,-.279,.077,.221,.102,.322);
+    legs.push({hip,knee});
+  }
+  const barrel=group(body,-.41,1.163,.476);
+  armor(barrel,alloy,0,0,0,.233,.235,.619);
+  armor(barrel,trim,0,.017,.351,.148,.154,.206);
+  armor(barrel,light,0,.017,.459,.085,.085,.016);
+  const charge = mesh(barrel,ball,light);
+  charge.position.set(0,.017,.531);
+  return {
+    root,
+    p: root.position,
+    rig,
+    body,
+    chest,
+    arms,
+    charge,
+    shadow,
+    animate(time, moving) {
+      const stride=time*8.3+this.id;
+      const bob = Math.sin(stride*2)*.017*moving;
+      legs.forEach(({hip,knee},index)=>{
+        const swing=Math.sin(stride+index*Math.PI)*moving;
+        hip.rotation.x=swing*.44-.085;
+        knee.rotation.x=.14+Math.max(0,-swing)*.46;
+      });
+      barrel.position.z=.476-Math.max(0,this.attack-2.8)*.069;
+
+      this.rig.position.y = bob;
+      this.shadow.scale.setScalar(0.95 - bob * 1.7);
+      this.arms.forEach(
+        (arm, i) =>
+          (arm.rotation.x = -.76 + 0.13 * Math.sin(time * 4 + i * Math.PI)),
+      );
+      this.body.rotation.x = this.reaction * -0.26 + moving * 0.083;
+      this.chest.material =
+        this.reaction > 0.25 ? light : this.hp < 100 ? shell : intact;
+      this.charge.visible = this.attack < 0.69;
+      this.charge.scale.setScalar(
+        0.02 + Math.max(0, 0.69 - this.attack) * 0.35,
+      );
+    },
+  };
+}
+
+export function bolt(scene) {
+  const root = group(scene);
+  root.visible = false;
+  mesh(root, ball, light).scale.set(0.097, 0.097, 0.23);
+  mesh(
+    root,
+    ball,
+    new T.MeshBasicMaterial({
+      color: 0xff360f,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+    }),
+  ).scale.set(0.149, 0.149, 0.35);
+  return { root, p: root.position, velocity: new T.Vector3(), age: 0 };
+}
+
+// One draw call, fixed capacity even under sustained fire.
+export class Sparks {
+  constructor(scene) {
+    this.pool = Array.from({ length: 128 }, () => ({
+      p: new T.Vector3(),
+      v: new T.Vector3(),
+      life: 0,
+    }));
+    this.next = 0;
+    this.temp = new T.Object3D();
+    this.inst = new T.InstancedMesh(
+      unit,
+      new T.MeshBasicMaterial({ toneMapped: false }),
+      this.pool.length,
+    );
+    this.inst.frustumCulled = false;
+    this.inst.count = 0;
+    scene.add(this.inst);
+  }
+  burst(position, n, blue = false) {
+    for (let i = 0; i < n; i++) {
+      const s = this.pool[this.next++ % this.pool.length];
+      s.p.copy(position);
+      s.v.randomDirection().multiplyScalar(1 + Math.random() * 5);
+      s.v.y += 1.45;
+      s.life = 0.19 + Math.random() * 0.31;
+      s.size = 0.023 + Math.random() * (n > 15 ? 0.104 : 0.034);
+      s.tint = blue
+        ? 0x55ddff
+        : i % 4 === 0
+          ? 0xff5121
+          : i % 3 === 0
+            ? 0x302d40
+            : 0xffdb77;
+    }
+  }
+  update(dt) {
+    let count = 0;
+    const o = this.temp;
+    for (const s of this.pool) {
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      s.v.y -= 11 * dt;
+      s.p.addScaledVector(s.v, dt);
+      if (s.p.y < 0 || s.life <= 0) {
+        s.life = 0;
+        continue;
+      }
+      o.position.copy(s.p);
+      o.rotation.set(s.life * 12, s.life * 5, s.v.x);
+      o.scale.set(1, 2.9, 1).multiplyScalar(s.size * Math.min(1, s.life * 6));
+      o.updateMatrix();
+      this.inst.setMatrixAt(count, o.matrix);
+      this.inst.setColorAt(count++, new T.Color(s.tint));
+    }
+    this.inst.count = count;
+    if (count)
+      this.inst.instanceMatrix.needsUpdate =
+        this.inst.instanceColor.needsUpdate = true;
+  }
+}

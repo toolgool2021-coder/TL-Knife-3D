@@ -11,6 +11,10 @@ export class Player {
     this.wish = new Vector3();
     this.step = 0;
     this.impact = 0;
+    this.speed = 0;
+    this.hops = 0;
+    this.buffer = 0;
+    this.groundedTime = 0;
   }
   overlap(s, x, z) {
     return (
@@ -40,33 +44,42 @@ export class Player {
     );
     const magnitude = Math.min(1, dir.length());
     dir.normalize();
-    if (this.ground && input.jump) {
-      v.y = 7.35;
-      this.ground = false;
-    }
-    if (this.ground) {
-      const speed = Math.hypot(v.x, v.z);
+    this.buffer = input.jump ? 0.125 : Math.max(0, this.buffer - dt);
+    const launch = this.ground && this.buffer > 0;
+    const stride =
+      (input.duck ? 2.8 : input.walk ? 3.2 : input.run ? 10.5 : 7.5) *
+      magnitude;
+    const speed = Math.hypot(v.x, v.z);
+    if (this.ground && !launch) {
+      this.groundedTime += dt;
+      if (this.groundedTime > 0.095 || speed < 1) this.hops = 0;
       const k = speed
         ? Math.max(0, 1 - (Math.max(2.5, speed) * 6.6 * dt) / speed)
         : 0;
       v.x *= k;
       v.z *= k;
     }
-    const speed =
-      (this.ground
-        ? input.duck
-          ? 2.8
-          : input.walk
-            ? 3.2
-            : input.run
-              ? 10.5
-              : 7.5
-        : 3.2) * magnitude;
-    const a = Math.max(
-      0,
-      Math.min(speed - v.dot(dir), (this.ground ? 12 : 7) * speed * dt),
+    // Limit acceleration along the requested direction, preserving lateral
+    // momentum on a strafe. Take-off skips the ground friction tick.
+    const cap = this.ground ? stride : Math.min(4.8, stride);
+    v.addScaledVector(
+      dir,
+      Math.max(
+        0,
+        Math.min(cap - v.dot(dir), (this.ground ? 12 : 4.6) * stride * dt),
+      ),
     );
-    v.addScaledVector(dir, a);
+    if (launch) {
+      const chain = magnitude > 0.15 && !input.walk && !input.duck;
+      this.hops = chain ? (speed > 3 ? this.hops + 1 : 1) : 0;
+      if (speed < stride && v.dot(dir) >= 0)
+        v.addScaledVector(dir, Math.max(0, stride * 0.9 - v.dot(dir)));
+      if (this.hops > 1 && v.dot(dir) > 0)
+        v.addScaledVector(dir, 1.24 * magnitude);
+      v.y = 7.35;
+      this.ground = false;
+      this.groundedTime = this.buffer = 0;
+    }
     const hs = Math.hypot(v.x, v.z);
     if (hs > 19) {
       v.x *= 19 / hs;

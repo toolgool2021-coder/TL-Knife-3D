@@ -10,22 +10,44 @@
     <title>TL Knife 3D | Dust Arena</title>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
-  <body>
+  <body class="menu">
     <header><b>TL<span>/</span>KNIFE 3D</b><small>DUST ARENA</small></header>
     <div id="telemetry">
       <span id="fps">0 FPS</span
       ><canvas id="radar" width="160" height="160"></canvas>
     </div>
-    <div id="dot"></div>
+    <div id="hud">
+      <div id="dot"></div>
+      <div id="scope" hidden></div>
+      <div id="mission"></div>
+      <div id="mark"></div>
+      <div id="notice"></div>
+      <div id="banner"></div>
+      <div id="damage"></div>
+      <div id="score">
+        <span>ВОЛНА <b id="wave">1</b></span
+        ><span>СБИТО <b id="kills">0</b></span>
+      </div>
+      <div id="health"><b>+</b> <strong id="hp">100</strong><i></i></div>
+      <div id="defeat" hidden>
+        <strong>Перезапуск</strong><span id="result"></span>
+      </div>
+    </div>
     <div id="velocity">
-      <strong id="speed">000</strong> u/s <small id="state"></small>
+      <small id="chain"></small><strong id="speed">000</strong> u/s
+      <small id="state"></small>
     </div>
     <div id="loadout">
-      <small id="finish"></small><b id="name"></b><time id="timer">00:00</time>
+      <small id="finish"></small><b id="name"></b><strong id="ammo"></strong
+      ><time id="timer">00:00</time>
     </div>
     <div id="touch" hidden>
       <div id="stick"><i></i></div>
+      <button data-act="shoot" aria-label="Атака">◎</button>
       <div id="pad">
+        <button data-act="switch">Смена</button>
+        <button data-act="reload">Заряд</button>
+        <button data-act="aim">Прицел</button>
         <button data-act="run">Бег</button
         ><button data-act="inspect">Осмотр</button
         ><button data-act="jump">Прыжок</button
@@ -33,24 +55,39 @@
         ><button data-act="trick">Трюк</button
         ><button data-act="inventory">Ножи</button>
       </div>
-      <button id="pauseTouch">Ⅱ</button>
+      <button data-act="shop">Магазин</button>
+      <button data-act="use" hidden>Точка</button>
+      <button id="pauseTouch" aria-label="Пауза">II</button>
     </div>
     <div id="cover">
       <section id="panel">
         <nav>
           <button data-tab="home">Арена</button
-          ><button data-tab="inventory">Коллекция</button
+          ><button data-tab="shop">Магазин</button
+          ><button data-tab="inventory">Ножи</button
           ><button data-tab="settings">Настройки</button>
         </nav>
         <section id="home">
-          <small>КАРТА / 01</small>
+          <small id="mode">ВЫЖИВАНИЕ</small>
           <h1>DUST<br /><em>ARENA</em></h1>
-          <p>Выбери нож и попробуй его в движении.</p>
-          <button id="play" class="primary">На арену <b>↗</b></button>
+          <div id="modes" aria-label="Режим игры">
+            <button data-mode="waves">Волны</button>
+            <button data-mode="race">Гонка</button>
+            <button data-mode="bomb">Бомба</button>
+            <button data-mode="practice">Тренировка</button>
+          </div>
+          <p>Сбивай роботов, разгоняйся в прыжке и крути оружие на ходу.</p>
+          <button id="play" class="primary">На арену <b>❯❯</b></button>
           <p id="hint"></p>
         </section>
+        <section id="shop" hidden>
+          <div class="storeHead"><h2>Арсенал</h2><b id="wallet"></b></div>
+          <div id="weapons"></div>
+          <p id="storeNote"></p>
+        </section>
         <section id="inventory" hidden>
-          <h2>Коллекция</h2>
+          <h2 id="knifeHeading">Коллекция</h2>
+          <button id="pistol">Deagle <small>ION SHIFT</small></button>
           <div id="cards"></div>
         </section>
         <section id="settings" hidden>
@@ -61,9 +98,7 @@
             <div id="bindings"></div>
           </details>
         </section>
-        <button id="resume" class="primary" hidden>
-          Вернуться на арену ↗
-        </button>
+        <button id="resume" class="primary" hidden>На арену <b>❯❯</b></button>
       </section>
     </div>
     <script type="module" src="./src/main.js"></script>

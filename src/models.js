@@ -16,7 +16,7 @@ export function mesh(parent, geo, m) {
   parent.add(o);
   return o;
 }
-function plate(parent, outline, depth, m, holes = []) {
+export function plate(parent, outline, depth, m, holes = []) {
   const s = new T.Shape(outline.map(([x, y]) => new T.Vector2(x, y)));
   for (const [x, y, r] of holes) {
     const p = new T.Path();
@@ -411,7 +411,7 @@ export function weapon(parent, d) {
     );
     if (hooked) ring(body, -0.27, 0.115, 0.091, t === "talon" ? pin : hardware);
     if (!holed) {
-      rivet(body, -0.19, tail, 0.056);
+      rivet(body, -0.19, hooked ? .067 : tail, 0.056);
       rivet(body, 0.19, 0.005, 0.056);
     }
     if (["bayonet", "bowie", "classic", "stiletto", "huntsman"].includes(t)) {

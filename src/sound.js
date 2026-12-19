@@ -1,0 +1,94 @@
+// All effects are synthesized locally after user interaction.
+let ctx, noise;
+export function enableAudio() {
+  if (!window.AudioContext) return;
+  ctx ??= new AudioContext();
+  ctx.resume().catch(() => {});
+  if (noise) return;
+  noise = ctx.createBuffer(1, ctx.sampleRate * 0.42, ctx.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+}
+function voice(start, end, level, duration, delay = 0, type = "sine") {
+  const t = ctx.currentTime + delay,
+    amp = ctx.createGain();
+  let source, freq;
+  if (type === "noise") {
+    source = ctx.createBufferSource();
+    source.buffer = noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    freq = filter.frequency;
+    source.connect(filter).connect(amp);
+  } else {
+    source = ctx.createOscillator();
+    source.type = type;
+    freq = source.frequency;
+    source.connect(amp);
+  }
+  freq.setValueAtTime(start, t);
+  freq.exponentialRampToValueAtTime(end, t + duration);
+  amp.gain.setValueAtTime(0.0001, t);
+  amp.gain.exponentialRampToValueAtTime(level, t + 0.006);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+  amp.connect(ctx.destination);
+  source.start(t);
+  source.stop(t + duration);
+}
+export function sound(event,weapon) {
+  if (!ctx) return;
+  const air = (delay = 0) => voice(4800, 330, 0.16, 0.235, delay, "noise");
+  const click = (delay = 0) => voice(1750, 440, 0.058, 0.11, delay, "triangle");
+  switch (event) {
+    case "fire":
+      if(weapon?.type!=="deagle"){
+        const k=weapon.interval;
+        voice(108+weapon.capacity*2,37,.24,Math.min(.37,k*1.77));
+        voice(4500+weapon.damage*21,610,.54,Math.min(.39,k*1.82),0,"noise");
+        break;
+      }
+      voice(166, 33, 0.39, 0.34);
+      voice(6700, 480, 0.69, 0.36, 0, "noise");
+      click(0.107);
+      break;
+    case "Trick":
+      air(0.2);
+      air(.88);
+      click(1.49);
+      break;
+    case "Inspect":
+      air(0.19);
+      click(0.64);
+      break;
+    case "reload":
+      click(0.2);
+      air(0.46);
+      click(0.9);
+      click(1.06);
+      break;
+    case "slash":
+      air();
+      break;
+    case "bolt":
+      voice(470, 100, 0.033, 0.28);
+      break;
+    case "hurt":
+      voice(109, 48, 0.11, 0.26, 0, "triangle");
+      break;
+    case "critical":
+    case "kill":
+      voice(815, 846, 0.082, 0.15, 0.045);
+      voice(1190, event === "kill" ? 1260 : 1770, 0.067, 0.28, 0.136);
+      break;
+    case "hit":
+      click(0.06);
+      break;
+    case "win": case "armed":case "pickup":case "advance":
+    case "wave":
+      voice(430, 897, 0.047, 0.39);
+      break;
+    case "jump":
+      voice(245, 670, 0.082, 0.19, 0, "noise");
+      break;
+  }
+}
