@@ -199,7 +199,7 @@ export function weapon(parent, d) {
   blade(pivot, d.stations);
   if (t === "butterfly") {
     for (const side of [-1, 1]) {
-      const h = group(pivot, 0, side * 0.035, side * 0.035);
+      const h = group(pivot, 0, side * 0.031, side * 0.019);
       arms.push(h);
       plate(
         h,
@@ -211,16 +211,16 @@ export function weapon(parent, d) {
           [-0.55, 0.015],
           [-0.24, -0.023],
           [0.012, -0.024],
-        ].map(([x, y]) => [x, side * y]),
+        ].map(([x, y]) => [x, side * (y - Math.max(0, -x - 0.12) * 0.08)]),
         0.039,
         tint,
         [
-          [-0.32, side * 0.028, 0.016],
-          [-0.44, side * 0.044, 0.018],
+          [-0.32, side * 0.012, 0.016],
+          [-0.44, side * 0.018, 0.018],
         ],
       );
       rivet(h, 0, 0, 0.028);
-      rivet(h, -0.51, side * 0.043, 0.027);
+      rivet(h, -0.51, side * 0.011, 0.027);
     }
   } else if (t === "pair") {
     pivot.rotation.z = Math.PI / 2;

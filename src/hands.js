@@ -48,8 +48,8 @@ const weave = textile(),
 glove.map = weave;
 glove.bumpMap = weave;
 glove.bumpScale = 0.0012;
-const patch = new T.Color("#575f5a"),
-  palmColor = new T.Color("#252c2c"),
+const patch = new T.Color("#435465"),
+  palmColor = new T.Color("#181d25"),
   colors = [];
 for (let i = 0; i < data.vertices; i++) {
   const z = geometry.attributes.normal.getZ(i),
@@ -84,17 +84,26 @@ glove.onBeforeCompile = (shader) => {
  diffuseColor.rgb+=vec3(.065,.058,.048)*stitches*back;
  float strap=1.-smoothstep(.019,.024,abs(panelPoint.y+.115+.09*panelPoint.x));
  diffuseColor.rgb*=1.-.53*strap;
+ float trim=1.-smoothstep(.003,.0045,abs(seam-.004));
+ vec2 uv=vec2(panelPoint.x, panelPoint.y+.09*panelPoint.x+.115);
+ float badge=(1.-smoothstep(.009,.013,abs(uv.y)))*(1.-smoothstep(.047,.05,abs(uv.x)));
+ float stripe=step(.45,fract((uv.x+.6*uv.y)*45.));
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.015,.37,.38),back*trim*.9);
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.96,.46,.064),badge*stripe*back);
+ float pad=1.-smoothstep(.022,.027,length(vec2(mod(panelPoint.x+.032,.066)-.033,(panelPoint.y-.093+.34*abs(panelPoint.x))*.75)));
+ diffuseColor.rgb*=1.-.32*pad*back;
  `,
     );
 };
 
-const canvas = mat("#555d54", 0.96),
-  cuff = mat("#262f2c", 0.9);
+const canvas = mat("#38444a", 0.96),
+  cuff = mat("#161d22", 0.9);
 canvas.map = weave;
 canvas.bumpMap = weave;
 canvas.bumpScale = 0.003;
 function sleeve(parent) {
   const sections = [
+    [-0.89, -1.49, 0.91, 0.21, 0.2],
     [-0.57, -0.8, 0.56, 0.19, 0.18],
     [-0.35, -0.54, 0.36, 0.155, 0.14],
     [-0.21, -0.38, 0.23, 0.141, 0.122],
@@ -102,8 +111,11 @@ function sleeve(parent) {
     [-0.12, -0.285, 0.14, 0.124, 0.108],
     [-0.085, -0.245, 0.105, 0.139, 0.116],
     [-0.057, -0.218, 0.084, 0.13, 0.107],
-    [-0.03, -0.195, 0.064, 0.107, 0.088],
-    [0.008, -0.149, 0.033, 0.101, 0.078],
+    [-0.032, -0.197, 0.055, 0.121, 0.099],
+    [-0.014, -0.162, 0.034, 0.12, 0.099],
+    [0, -0.135, 0.021, 0.113, 0.092],
+    [0, -0.125, 0.02, 0.098, 0.078],
+    [0, -0.119, 0.016, 0.05, 0.037],
   ];
   const p = [],
     uv = [],
@@ -125,7 +137,7 @@ function sleeve(parent) {
         idx.push(v - n - 2, v - 1, v, v - n - 2, v, v - n - 1);
       }
     }
-    if (i) geo.addGroup((i - 1) * n * 6, n * 6, i >= 7 ? 1 : 0);
+    if (i) geo.addGroup((i - 1) * n * 6, n * 6, i >= 8 ? 1 : 0);
   });
   geo.setIndex(idx);
   geo.setAttribute("position", new T.Float32BufferAttribute(p, 3));
@@ -184,16 +196,33 @@ export function hand(scene, side) {
       return { joint: bones[id], local };
     });
   });
-  function pose(open, supporting = false) {
+  const trigger = [];
+  let parentQ = new T.Quaternion();
+  // Extend the index finger independently for the pistol grip.
+  for (const [j, dir] of [
+    [-0.17, 0.91, -0.27],
+    [0, 0.89, -0.49],
+    [0, 0.18, -0.95],
+  ].entries()) {
+    const id = chains[0][j];
+    const axis = rest[id + 1].clone().sub(rest[id]).normalize();
+    const q = new T.Quaternion().setFromUnitVectors(
+      axis,
+      new T.Vector3(...dir).normalize(),
+    );
+    trigger.push(parentQ.invert().multiply(q));
+    parentQ = q;
+  }
+  function pose(open, supporting = false, pistol = false) {
     for (const [i, chain] of rotations.entries())
-      for (const { joint, local } of chain)
+      for (const [j, { joint, local }] of chain.entries())
         joint.quaternion
           .identity()
           .slerp(
-            local,
+            pistol && i === 0 ? trigger[j] : local,
             1 -
               T.MathUtils.clamp(
-                open + (supporting ? [0.17, 0.06, -0.04, -0.13, 0.39][i] : 0),
+                open + (supporting ? [0.13, 0.04, -0.03, -0.08, 0.17][i] : 0),
                 0,
                 1,
               ) *

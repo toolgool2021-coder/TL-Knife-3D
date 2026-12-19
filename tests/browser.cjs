@@ -4,7 +4,9 @@ const { mkdirSync } = require("node:fs");
 
 (async () => {
   const browser = await chromium.launch({
-    channel: "chrome",
+    ...(process.env.CHROME_BIN
+      ? { executablePath: process.env.CHROME_BIN }
+      : { channel: "chrome" }),
     args: [
       "--use-angle=swiftshader",
       "--enable-unsafe-swiftshader",
@@ -27,12 +29,12 @@ const { mkdirSync } = require("node:fs");
         if (message.type() === "error" && !message.text().includes("404"))
           errors.push(message.text());
       });
-      await page.goto("http://127.0.0.1:8111");
+      await page.goto(process.env.GAME_URL || "http://127.0.0.1:8111");
       await page.waitForFunction(
-        () => document.querySelector("#name").textContent === "Butterfly Knife",
+        () => document.querySelector("#name").textContent === "Desert Eagle",
       );
       await page.click('[data-tab="inventory"]');
-      assert.equal(await page.locator("#cards button").count(), 16);
+      assert.equal(await page.locator("#cards button").count(), 17);
       for (const card of await page.locator("#cards button").all()) {
         await card.click();
         assert.equal(
@@ -41,7 +43,40 @@ const { mkdirSync } = require("node:fs");
         );
       }
       await page.locator("#cards button").first().click();
+      await page.locator("#cards button.pistol").click();
       await page.click("#resume");
+      await page.waitForFunction(
+        () => document.querySelector("#timer").textContent !== "00:00",
+      );
+      const act = async (key, action) => {
+        if (touch) await page.tap('[data-act="' + action + '"]');
+        else await page.keyboard.press(key);
+      };
+      console.log("Checking combat on " + (touch ? "touch" : "desktop"));
+      if (touch) await page.tap('[data-act="attack"]');
+      else {
+        await page.mouse.down();
+        await page.mouse.up();
+      }
+      await page.waitForFunction(
+        () => document.querySelector("#kills").textContent === "1",
+      );
+      assert.equal(await page.locator("#ammo").innerText(), "6 / 7");
+
+      await act("r", "reload");
+      await page.waitForFunction(
+        () => document.querySelector("#ammo").innerText === "7 / 7",
+      );
+      await act("q", "trick");
+      await page.waitForFunction(() => document.querySelector("#dot").hidden);
+      await page.waitForTimeout(520);
+      await page.screenshot({
+        path: "captures/toss-" + (touch ? "mobile" : "desktop") + ".png",
+      });
+      await act("e", "switch");
+      await page.waitForFunction(
+        () => document.querySelector("#name").textContent === "Butterfly Knife",
+      );
       if (!touch) {
         await page.keyboard.press("CapsLock");
         await page.keyboard.down("w");
@@ -51,6 +86,9 @@ const { mkdirSync } = require("node:fs");
         await page.keyboard.down("Space");
         await page.waitForFunction(
           () => document.querySelector("#state").textContent === "AIR",
+        );
+        await page.waitForFunction(
+          () => !document.querySelector("#hops").hidden,
         );
         await page.keyboard.up("Space");
         await page.keyboard.up("w");

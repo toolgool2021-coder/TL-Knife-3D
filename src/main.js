@@ -1,5 +1,8 @@
 import * as T from "./vendor/three.js";
-import { collection } from "./catalog.js";
+import { Sound } from "./sound.js";
+import { Bots } from "./bots.js";
+import { capacity } from "./gun-motion.js";
+import { collection, pistol } from "./catalog.js";
 import { arena } from "./world.js";
 import { Player } from "./player.js";
 import { View } from "./view.js";
@@ -26,7 +29,6 @@ function startGame(renderer) {
   renderer.toneMappingExposure = 1.16;
   document.body.prepend(renderer.domElement);
   const scene = new T.Scene();
-  scene.background = new T.Color("#abcbd5");
   scene.fog = new T.FogExp2("#cfcebb", 0.009);
   const camera = new T.PerspectiveCamera(77, 1, 0.06, 420);
   camera.rotation.order = "YXZ";
@@ -44,8 +46,17 @@ function startGame(renderer) {
   scene.add(sun);
   const solids = arena(scene),
     player = new Player(solids),
-    view = new View(renderer);
+    sound = new Sound(),
+    bots = new Bots(scene, solids),
+    view = new View(renderer, sound);
+  const gunSlot = collection.indexOf(pistol);
+  let knife = 0,
+    attackBuffer = 0,
+    kills = 0,
+    hitTime = 0,
+    medalTime = 0;
   let selected = 0,
+    redraw = true,
     active = false,
     sprint = false,
     clock = 0,
@@ -58,6 +69,7 @@ function startGame(renderer) {
   const held = new Set(),
     touchHeld = new Set();
   function configure() {
+    redraw = true;
     const quality = settings.quality;
     renderer.setPixelRatio(
       Math.min(
@@ -83,12 +95,21 @@ function startGame(renderer) {
   }
   function select(i) {
     selected = (i + collection.length) % collection.length;
-    view.select(collection[selected]);
+    if (selected !== gunSlot) knife = selected;
+    attackBuffer = 0;
+    if (active) view.select(collection[selected]);
+    else {
+      redraw = true;
+      view.preview(collection[selected]);
+    }
     choose(selected);
   }
-  setupUI(select, configure);
+  setupUI(select, () => {
+    configure();
+    sound.enable(settings.sound);
+  });
   configure();
-  select(0);
+  select(gunSlot);
   menu("home");
   function pause(tab = "home") {
     active = false;
@@ -96,17 +117,24 @@ function startGame(renderer) {
     touchHeld.clear();
     joyX = joyY = 0;
     queuedJump = false;
+    attackBuffer = 0;
     lookId = stickId = null;
     $("stick").firstElementChild.style.transform = "";
     if (document.pointerLockElement) document.exitPointerLock();
     menu(tab);
   }
   function begin() {
+    sound.enable(settings.sound);
     active = true;
     $("cover").hidden = true;
     document.body.classList.remove("menu");
     $("touch").hidden = !mobile;
-    if (!mobile) renderer.domElement.requestPointerLock?.()?.catch(() => {});
+    // Embedded previews may block pointer lock. Right-drag remains available.
+    if (!mobile) {
+      try {
+        renderer.domElement.requestPointerLock?.()?.catch(() => {});
+      } catch {}
+    }
   }
   $("play").onclick = $("resume").onclick = begin;
   $("pauseTouch").onclick = () => pause();
@@ -120,6 +148,9 @@ function startGame(renderer) {
     if (action === "inspect" || action === "trick")
       view.play(action === "inspect" ? "Inspect" : "Trick");
     if (action === "jump") queuedJump = true;
+    if (action === "attack") attackBuffer = 0.16;
+    if (action === "reload" && selected === gunSlot) view.play("Reload");
+    if (action === "switch") select(selected === gunSlot ? knife : gunSlot);
     if (action === "inventory" || action === "pause")
       pause(action === "inventory" ? "inventory" : "home");
     if (action?.startsWith("slot")) select(Number(action.slice(4)) - 1);
@@ -148,9 +179,10 @@ function startGame(renderer) {
     deltaY += y * scale;
   }
   addEventListener("mousemove", (e) => {
-    if (active && document.pointerLockElement)
+    if (active && !mobile && (document.pointerLockElement || e.buttons & 2))
       look(e.movementX, e.movementY, 0.0022);
   });
+  renderer.domElement.oncontextmenu = (e) => e.preventDefault();
   renderer.domElement.onwheel = (e) => {
     if (active) {
       e.preventDefault();
@@ -158,7 +190,7 @@ function startGame(renderer) {
     }
   };
   renderer.domElement.onmousedown = (e) => {
-    if (active && !mobile && e.button === 0) view.play("Slash");
+    if (active && !mobile && e.button === 0) trigger("attack");
   };
   let lookId = null,
     stickId = null,
@@ -235,6 +267,12 @@ function startGame(renderer) {
     ctx.fillStyle = "#acaa95";
     for (const s of solids)
       if (s.h > 6) ctx.fillRect(s.x - s.w / 2, s.z - s.d / 2, s.w, s.d);
+    ctx.fillStyle = "#ff6441";
+    for (const { x, z } of bots.positions()) {
+      ctx.beginPath();
+      ctx.arc(x, z, 2.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
     ctx.fillStyle = "#ffce77";
     ctx.beginPath();
@@ -242,6 +280,34 @@ function startGame(renderer) {
     ctx.lineTo(75, 85);
     ctx.lineTo(85, 85);
     ctx.fill();
+  }
+  function combat(dt) {
+    hitTime -= dt;
+    medalTime -= dt;
+    if (hitTime <= 0 && $("dot").className) $("dot").className = "";
+    if (medalTime <= 0 && !$("feedback").hidden) $("feedback").hidden = true;
+    if (attackBuffer > 0) {
+      attackBuffer -= dt;
+      if (view.attack()) {
+        attackBuffer = 0;
+        const { hit, killed, headshot } = bots.shoot(camera, !view.pistol);
+        if (hit) {
+          hitTime = 0.19;
+          $("dot").className = killed ? "hit kill" : "hit";
+          sound.play(killed ? (headshot ? "headshot" : "kill") : "hit");
+          if (killed) {
+            $("kills").textContent = ++kills;
+            medalTime = 0.94;
+            $("feedback").hidden = false;
+            $("feedback").textContent = !view.pistol
+              ? "УДАР НОЖОМ"
+              : headshot
+                ? "В ГОЛОВУ"
+                : "РОБОТ УНИЧТОЖЕН";
+          }
+        }
+      }
+    }
   }
   let last = performance.now(),
     hud = 0,
@@ -251,6 +317,9 @@ function startGame(renderer) {
     const real = Math.max(0, (now - last) / 1000),
       dt = Math.min(0.25, real);
     last = now;
+    // Keep the frozen frame behind the menu. Redraw only on resize or selection.
+    if (!active && !redraw) return;
+    redraw = false;
     if (active) {
       clock += real;
       acc += dt;
@@ -263,7 +332,13 @@ function startGame(renderer) {
         run: sprint,
       };
       while (acc >= 1 / 120) {
+        const wasGrounded = player.ground;
         player.tick(1 / 120, input);
+        if (wasGrounded && !player.ground && player.v.y > 0) sound.play("jump");
+        if (!wasGrounded && player.ground) {
+          sound.play("land");
+          view.land();
+        }
         queuedJump = false;
         input.jump = down("jump");
         acc -= 1 / 120;
@@ -278,7 +353,11 @@ function startGame(renderer) {
         ? Math.sin(player.step * 3.1) * Math.min(0.024, speed * 0.0025)
         : 0);
     camera.rotation.set(player.pitch, player.yaw, 0);
-    view.update(dt, {
+    if (active) {
+      bots.update(dt, player);
+      combat(dt);
+    }
+    view.update(active ? dt : 0, {
       speed: active ? speed : 0,
       ground: player.ground,
       vY: player.v.y,
@@ -290,6 +369,14 @@ function startGame(renderer) {
       fov: settings.weaponFov,
       aspect: camera.aspect,
     });
+    $("dot").hidden = view.performing;
+    if (selected === gunSlot) {
+      const ammo =
+        view.gun.action === "Reload"
+          ? "ЗАРЯЖАЮ…"
+          : view.gun.ammo + " / " + capacity;
+      if ($("ammo").textContent !== ammo) $("ammo").textContent = ammo;
+    }
     deltaX = deltaY = 0;
     renderer.clear();
     renderer.render(scene, camera);
@@ -300,6 +387,8 @@ function startGame(renderer) {
       $("fps").textContent = Math.round(frames / hud) + " FPS";
       frames = hud = 0;
       $("speed").textContent = String(Math.round(speed * 50)).padStart(3, "0");
+      $("hops").hidden = player.hops < 2;
+      $("hops").textContent = "BHOP ×" + player.hops;
       $("state").textContent = !player.ground
         ? "AIR"
         : down("duck")

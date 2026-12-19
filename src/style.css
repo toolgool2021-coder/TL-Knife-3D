@@ -187,8 +187,15 @@ p {
   font-weight: 800;
   text-align: left;
 }
-.primary b {
+.primary::after {
+  content: "";
   float: right;
+  width: 8px;
+  height: 8px;
+  margin: 5px 5px 0 0;
+  border-top: 2px solid;
+  border-right: 2px solid;
+  transform: rotate(45deg);
 }
 .primary:hover {
   background: #ffe3a8;
@@ -356,5 +363,234 @@ body.menu #velocity {
   }
   #cards {
     max-height: 45dvh;
+  }
+}
+#cards .pistol {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  background: linear-gradient(110deg, #bd903a33, #3296951f);
+}
+#cards .pistol canvas {
+  width: 55%;
+  float: right;
+  object-fit: contain;
+}
+#score,
+#feedback,
+#hops,
+#ammo {
+  font: 700 12px/1.3 monospace;
+  letter-spacing: 0.05em;
+  color: #ffe09b;
+  pointer-events: none;
+}
+#score,
+#feedback {
+  position: fixed;
+  z-index: 1;
+  background: #141f20bb;
+  padding: 6px 12px;
+  border-left: 3px solid #f2c977;
+}
+#score {
+  top: 4vh;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#score strong {
+  color: #fff;
+  font-size: 18px;
+}
+#feedback {
+  top: 61%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+#hops {
+  display: block;
+}
+#ammo {
+  display: inline-block;
+  background: #101e22af;
+  padding: 3px 9px;
+  margin-bottom: 4px;
+  font-size: 16px;
+}
+#dot {
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1px #19241dd0;
+}
+#dot::before,
+#dot::after,
+#dot i {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  background: linear-gradient(
+      to right,
+      white 27%,
+      transparent 27% 73%,
+      white 73%
+    )
+    center / 100% 2px no-repeat;
+  filter: drop-shadow(0 1px 1px #151a15);
+}
+#dot::after {
+  transform: rotate(90deg);
+}
+#dot i {
+  display: none;
+  inset: -13px;
+  transform: rotate(45deg);
+  background:
+    linear-gradient(
+        to right,
+        currentColor 24%,
+        transparent 24% 76%,
+        currentColor 76%
+      )
+      center / 100% 3px no-repeat,
+    linear-gradient(
+        to bottom,
+        currentColor 24%,
+        transparent 24% 76%,
+        currentColor 76%
+      )
+      center / 3px 100% no-repeat;
+}
+#dot.hit i {
+  display: block;
+}
+#dot.kill i {
+  color: #ff5d32;
+}
+#pad [data-act="attack"] {
+  background: #ecca84e8;
+  color: #23241f;
+  font-weight: 800;
+}
+#pad button:disabled {
+  visibility: hidden;
+}
+#pad button:active {
+  border-color: #ffce77;
+}
+body.menu :is(#feedback, #score, #ammo, #telemetry) {
+  display: none;
+}
+@media (pointer: coarse) {
+  #pad {
+    grid-template-columns: repeat(3, min(var(--button), 16vh, 15vw));
+  }
+  #pad button {
+    height: min(var(--button), 16vh, 15vw);
+    font-size: clamp(9px, 2.9vh, 11px);
+  }
+  #score {
+    top: 4vh;
+    left: 67%;
+    padding: 2px 6px;
+  }
+  #score span {
+    font-size: 9px;
+  }
+  #ammo {
+    font-size: 12px;
+    margin: 0;
+  }
+  #loadout small,
+  #loadout time {
+    display: none;
+  }
+  #pauseTouch {
+    top: max(62px, 17vh);
+  }
+  #velocity {
+    bottom: max(35vh, 125px);
+  }
+}
+@media (max-width: 570px) {
+  header b {
+    font-size: 14px;
+  }
+  #score {
+    top: 12vh;
+    left: 50%;
+  }
+  #loadout {
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+  }
+  #pad {
+    right: 2vw;
+    gap: 4px;
+  }
+  #panel {
+    padding: 14px;
+  }
+  nav button {
+    padding-inline: 0.55em;
+  }
+}
+
+#pauseTouch::before {
+  content: "";
+  display: block;
+  width: 5px;
+  height: 13px;
+  margin: auto;
+  border-inline: 3px solid currentColor;
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  #touch {
+    --size: min(var(--button), 14vw, 8vh);
+  }
+  #pad {
+    display: contents;
+  }
+  #pad button {
+    position: absolute;
+    right: 3vw;
+    width: var(--size);
+    height: var(--size);
+    bottom: calc(6vh + var(--row, 0) * (var(--size) + 6px));
+    font-size: clamp(9px, 2.6vw, 11px);
+  }
+  #pad [data-act="jump"] {
+    --row: 1;
+  }
+  #pad [data-act="reload"] {
+    --row: 2;
+  }
+  #pad [data-act="switch"] {
+    --row: 3;
+  }
+  #pad [data-act="trick"] {
+    --row: 4;
+  }
+  #pad [data-act="inspect"] {
+    --row: 5;
+  }
+  #pad :is([data-act="duck"], [data-act="run"], [data-act="inventory"]) {
+    left: 4vw;
+    margin-bottom: calc(min(22vw, 104px) + 10px);
+  }
+  #pad [data-act="run"] {
+    --row: 1;
+  }
+  #pad [data-act="inventory"] {
+    --row: 2;
+  }
+  #velocity {
+    bottom: auto;
+    top: 27vh;
+  }
+  #velocity strong {
+    font-size: 24px;
   }
 }
