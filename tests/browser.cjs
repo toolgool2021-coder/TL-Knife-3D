@@ -38,9 +38,9 @@ const { mkdirSync } = require("node:fs");
       await page.click('[data-tab="shop"]');
       assert.equal(await page.locator("#weapons button").count(), 9);
       await page.click('[data-weapon="m4"]');
-      assert.equal(await page.locator("#wallet").textContent(), "250 ОЧК.");
+      assert.equal(await page.locator("#wallet").textContent(), "1250 ОЧК.");
       await page.click('[data-weapon="m4"]');
-      assert.equal(await page.locator("#wallet").textContent(), "250 ОЧК.");
+      assert.equal(await page.locator("#wallet").textContent(), "1250 ОЧК.");
       await page.click('[data-tab="inventory"]');
       assert.equal(await page.locator("#cards button").count(), 16);
       for (const card of await page.locator("#cards button").all()) {
@@ -101,16 +101,26 @@ const { mkdirSync } = require("node:fs");
         );
         await page.keyboard.up("Space");
         await page.keyboard.up("w");
-        await page.keyboard.press("Digit3");
-        await page.waitForFunction(
-          () => document.querySelector("#name").textContent === "M9 Bayonet",
-        );
+        const slot = async (number, name) => {
+          await page.keyboard.press("Digit" + number);
+          await page.waitForFunction(
+            (n) => document.querySelector("#name").textContent === n,
+            name,
+          );
+        };
+        await slot(1, "M4 Vector");
+        await slot(2, "Deagle");
+        await slot(3, "Butterfly Knife");
+        await page.keyboard.press("i");
+        await page.locator("#cards button").nth(2).click();
+        await page.click("#resume");
+        await slot(3, "M9 Bayonet");
         await page.waitForTimeout(1800);
         await page.screenshot({ path: "captures/m9-grip.png" });
-        await page.keyboard.press("Digit2");
-        await page.waitForFunction(
-          () => document.querySelector("#name").textContent === "Karambit",
-        );
+        await page.keyboard.press("i");
+        await page.locator("#cards button").nth(1).click();
+        await page.click("#resume");
+        await slot(3, "Karambit");
         await page.waitForTimeout(1400);
         await page.keyboard.press("f");
       } else {

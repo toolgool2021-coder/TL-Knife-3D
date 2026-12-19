@@ -9,7 +9,7 @@ const zero = new T.Vector2();
 
 // Each route is a straight segment with clearance for the whole stride.
 // At the gates one sentry walks towards the player, the others strafe.
-function patrols(walls) {
+function patrols(walls, limit) {
   const routes = [];
   function lane(x, z, dx, dz) {
     const w = Math.abs(dx) + 0.7,
@@ -25,8 +25,9 @@ function patrols(walls) {
   lane(0, 16, 0, 2.5);
   lane(-2.8, 20, 0.8, 0);
   lane(5.6, 18.5, 1.9, 0);
-  for (let x = -80; x <= 80; x += 16) {
-    for (let z = -80; z <= 80; z += 16) {
+  const span = Math.floor(limit / 16) * 16;
+  for (let x = -span; x <= span; x += 16) {
+    for (let z = -span; z <= span; z += 16) {
       lane(x, z, 3, 0);
       lane(x, z, 0, 3);
     }
@@ -214,11 +215,11 @@ class Sparks {
 }
 
 export class Bots {
-  constructor(scene, solids) {
+  constructor(scene, solids, limit = 89) {
     this.walls = solids.map(({ x, y, z, w, h, d }) =>
       new T.Box3().setFromCenterAndSize(new T.Vector3(x, y, z), new T.Vector3(w, h, d)),
     );
-    this.routes = patrols(this.walls);
+    this.routes = patrols(this.walls, limit);
     this.rig = armor();
     const outline = new T.Shape(
       [

@@ -219,7 +219,7 @@ export const collection = [
   stations,
 }));
 
-// Arcade stats use game units. All starter equipment and practice are free.
+// Starter pistol and knife are issued each round. The pistol price is for a replacement.
 export const firearms = [
   // id, name, finish, category, colour, capacity, damage, interval, price, zoom
   [
@@ -231,10 +231,21 @@ export const firearms = [
     7,
     55,
     0.335,
-    0,
+    200,
     1.2,
   ],
-  ["ak", "AK-47", "Red Eclipse", "Автомат", "#ff4729", 30, 38, 0.113, 0, 1.38],
+  [
+    "ak",
+    "AK-47",
+    "Red Eclipse",
+    "Автомат",
+    "#ff4729",
+    30,
+    38,
+    0.113,
+    700,
+    1.38,
+  ],
   [
     "pulse",
     "ПП-19",
@@ -244,7 +255,7 @@ export const firearms = [
     48,
     22,
     0.076,
-    0,
+    450,
     1.24,
   ],
   [
@@ -345,4 +356,44 @@ export const firearms = [
   }),
 );
 export const pistol = firearms[0];
-export const loadout = [...collection, ...firearms];
+export const grenades = [
+  {
+    type: "burst",
+    name: "Импульс",
+    finish: "Урон по площади",
+    color: "#ffa334",
+    price: 250,
+  },
+  {
+    type: "smoke",
+    name: "Дым",
+    finish: "Завеса на 8 с",
+    color: "#c4d8ed",
+    price: 150,
+  },
+  {
+    type: "emp",
+    name: "ЭМИ",
+    finish: "Оглушение на 3 с",
+    color: "#57eaff",
+    price: 200,
+  },
+].map((d) => ({ ...d, grenade: true }));
+export const extras = [
+  ...grenades,
+  {
+    type: "armor",
+    name: "Броня",
+    finish: "50 ед. защиты",
+    price: 400,
+    color: "#7befad",
+  },
+  {
+    type: "kit",
+    name: "Комплект",
+    finish: "Обезвреживание за 1,8 с",
+    price: 300,
+    color: "#ffca5b",
+  },
+];
+export const loadout = [...collection, ...firearms, ...grenades];

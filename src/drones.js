@@ -49,6 +49,8 @@ function armor(parent, m, x, y, z, w, h, d) {
   o.position.set(x, y, z);
   return o;
 }
+const friendly = mat("#189eec", 0.34, 0.3),
+  friendlyLight = new T.MeshBasicMaterial({ color: 0x5cffff });
 export function drone(scene) {
   const root = group(scene),
     rig = group(root),
@@ -94,7 +96,30 @@ export function drone(scene) {
   armor(barrel, light, 0, 0.017, 0.459, 0.085, 0.085, 0.016);
   const charge = mesh(barrel, ball, light);
   charge.position.set(0, 0.017, 0.531);
+  const disabled = group(root, 0, 2.42, 0);
+  for (let i = 0; i < 3; i++) {
+    const mark = mesh(disabled, unit, friendlyLight);
+    mark.position.set(
+      0.39 * Math.cos(i * 2.094),
+      0,
+      0.39 * Math.sin(i * 2.094),
+    );
+    mark.scale.set(0.124, 0.124, 0.124);
+    mark.rotation.z = Math.PI / 4;
+  }
+  disabled.visible = false;
+  const armorParts = [],
+    lights = [];
+  body.traverse((node) => {
+    if (node.material === shell) armorParts.push(node);
+    if (node.material === neon) lights.push(node);
+  });
   return {
+    setTeam(ally) {
+      charge.material = ally ? friendlyLight : light;
+      for (const m of armorParts) m.material = ally ? friendly : shell;
+      for (const m of lights) m.material = ally ? friendlyLight : neon;
+    },
     root,
     p: root.position,
     rig,
@@ -111,7 +136,11 @@ export function drone(scene) {
         hip.rotation.x = swing * 0.44 - 0.085;
         knee.rotation.x = 0.14 + Math.max(0, -swing) * 0.46;
       });
-      barrel.position.z = 0.476 - Math.max(0, this.attack - 2.8) * 0.069;
+      disabled.visible = this.stun > 0;
+      disabled.rotation.y = time * 5;
+      disabled.position.y = 2.4 + 0.07 * Math.cos(time * 6);
+      barrel.position.z =
+        0.476 - 0.092 * Math.max(0, 1 - (time - this.fired) * 7);
 
       this.rig.position.y = bob;
       this.shadow.scale.setScalar(0.95 - bob * 1.7);
@@ -119,10 +148,18 @@ export function drone(scene) {
         (arm, i) =>
           (arm.rotation.x = -0.76 + 0.13 * Math.sin(time * 4 + i * Math.PI)),
       );
-      this.body.rotation.x = this.reaction * -0.26 + moving * 0.083;
+      this.body.rotation.x = disabled.visible
+        ? 0.22 + Math.sin(time * 40) * 0.07
+        : this.reaction * -0.26 + moving * 0.083;
       this.chest.material =
-        this.reaction > 0.25 ? light : this.hp < 100 ? shell : intact;
-      this.charge.visible = this.attack < 0.69;
+        this.reaction > 0.25
+          ? light
+          : this.hp < 100
+            ? this.ally
+              ? friendly
+              : shell
+            : intact;
+      this.charge.visible = !disabled.visible && this.attack < 0.69;
       this.charge.scale.setScalar(
         0.02 + Math.max(0, 0.69 - this.attack) * 0.35,
       );
@@ -130,21 +167,33 @@ export function drone(scene) {
   };
 }
 
+const aura = (color) =>
+  new T.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.68,
+    depthWrite: false,
+  });
+const blue = aura(0x20dfff),
+  red = aura(0xff360f);
 export function bolt(scene) {
   const root = group(scene);
   root.visible = false;
-  mesh(root, ball, light).scale.set(0.097, 0.097, 0.23);
-  mesh(
+  const center = mesh(root, ball, light),
+    halo = mesh(root, ball, red);
+  center.scale.set(0.097, 0.097, 0.23);
+  halo.scale.set(0.149, 0.149, 0.35);
+  return {
     root,
-    ball,
-    new T.MeshBasicMaterial({
-      color: 0xff360f,
-      transparent: true,
-      opacity: 0.68,
-      depthWrite: false,
-    }),
-  ).scale.set(0.149, 0.149, 0.35);
-  return { root, p: root.position, velocity: new T.Vector3(), age: 0 };
+    p: root.position,
+    velocity: new T.Vector3(),
+    age: 0,
+    setTeam(ally) {
+      this.ally = ally;
+      center.material = ally ? friendlyLight : light;
+      halo.material = ally ? blue : red;
+    },
+  };
 }
 
 // One draw call, fixed capacity even under sustained fire.

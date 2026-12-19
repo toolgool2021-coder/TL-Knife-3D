@@ -40,6 +40,25 @@ export function sound(event, weapon) {
   const air = (delay = 0) => voice(4800, 330, 0.16, 0.235, delay, "noise");
   const click = (delay = 0) => voice(1750, 440, 0.058, 0.11, delay, "triangle");
   switch (event) {
+    case "drop":
+      click();
+      click(0.075);
+      break;
+    case "tick":
+      voice(1030, 990, 0.033, 0.094);
+      break;
+    case "core":
+    case "burst":
+      voice(130, 26, 0.42, 0.7);
+      voice(940, 130, 0.75, 0.41, 0, "noise");
+      voice(330, 55, 0.44, 0.4, 0.12, "noise");
+      break;
+    case "smoke":
+      voice(4100, 430, 0.28, 0.41, 0, "noise");
+      break;
+    case "emp":
+      voice(1460, 77, 0.12, 0.57, 0, "triangle");
+      break;
     case "fire":
       if (weapon?.type !== "deagle") {
         const k = weapon.interval;

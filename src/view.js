@@ -4,6 +4,7 @@ import { Deagle } from "./deagle.js";
 import { Trail } from "./trail.js";
 import { Ribbon } from "./ribbon.js";
 import { hand } from "./hands.js";
+import { itemModel } from "./equipment.js";
 import { weapon } from "./models.js";
 import { Animator, Locomotion } from "./motion.js";
 function reflections(renderer) {
@@ -91,6 +92,18 @@ export class View {
       return;
     }
     this.left.mount.visible = true;
+    if (d.grenade) {
+      if (!this.cache.has(d.type)) {
+        const prop = itemModel(d);
+        this.right.socket.add(prop);
+        prop.scale.setScalar(1.17);
+        this.cache.set(d.type, { prop });
+      }
+      this.model = this.cache.get(d.type);
+      this.model.prop.visible = true;
+      this.anim = new Animator("classic");
+      return;
+    }
     if (!this.cache.has(d.type))
       this.cache.set(d.type, weapon(this.right.socket, d));
     this.model = this.cache.get(d.type);
@@ -236,10 +249,10 @@ export class View {
         h.mount.position.y += spinPose * 0.137;
         h.mount.rotateX(-0.39 + 0.38 * spinPose);
       } else h.mount.rotateX(-0.13);
-      if(main && this.data.type==="m9"){
+      if (main && this.data.type === "m9") {
         // Leave space for the pommel above the lower-right HUD.
-        h.mount.position.x-=.055;
-        h.mount.position.z-=.102;
+        h.mount.position.x -= 0.055;
+        h.mount.position.z -= 0.102;
       }
       if (preview && main) {
         h.mount.position.x += 0.18;
@@ -255,6 +268,12 @@ export class View {
             : 0.61 + p.support * 0.08,
         !main && !paired,
       );
+    }
+    if (this.data.grenade) {
+      this.model.prop.rotation.z = p.spin;
+      this.model.prop.position.set(0.055, p.toss, -0.01);
+      this.ribbon.update(dt, null, 0, 0);
+      return;
     }
     const spin = p.spin,
       model = this.model,

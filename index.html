@@ -19,17 +19,58 @@
     </div>
     <div id="hud">
       <div id="dot"></div>
-      <div id="scope" hidden></div>
+      <div id="scope" hidden aria-hidden="true">
+        <div id="lens">
+          <svg viewBox="-250 -250 500 500" fill="none" stroke="currentColor">
+            <g id="reticle">
+              <circle r="236" stroke-width="4" />
+              <circle r="222" stroke-dasharray="1.5 10.124" stroke-width="9" />
+              <path
+                d="M-238 0h230M8 0h230M0-238v230M0 8v230"
+                stroke-width="1.6"
+              />
+              <path d="M-240 0h129M111 0h129M0 111v129" stroke-width="6" />
+              <path
+                id="ticks"
+                d="M-90 -7v14m15 -12v10m15 -12v14m15 -12v10m15 -12v14m15 -12v10M15 -5v10m15 -12v14m15 -12v10m15 -12v14m15 -12v10m15 -12v14"
+                stroke-width="2"
+              />
+              <use href="#ticks" transform="rotate(90)" />
+              <path d="M-12 30h24m-30 30h36m-42 30h48" opacity=".65" />
+              <g font-size="10" fill="currentColor" stroke="none">
+                <text x="21" y="34">2</text>
+                <text x="27" y="64">4</text>
+                <text x="33" y="94">6</text>
+              </g>
+            </g>
+            <g id="reflex" stroke="#ff452c" stroke-width="4">
+              <circle
+                r="43"
+                stroke-dasharray="55 12.55"
+                transform="rotate(8)"
+              />
+              <path d="M0-60v28M-60 0h28M60 0h-28M0 60V32" />
+            </g>
+            <circle id="aimPoint" r="2.9" stroke="none" fill="#ff3e18" />
+          </svg>
+          <b id="magnification"></b>
+        </div>
+      </div>
+      <div id="blast"></div>
+      <div id="prompt"></div>
+      <div id="buyHint"></div>
       <div id="mission"></div>
       <div id="mark"></div>
       <div id="notice"></div>
       <div id="banner"></div>
       <div id="damage"></div>
       <div id="score">
-        <span>ВОЛНА <b id="wave">1</b></span
-        ><span>СБИТО <b id="kills">0</b></span>
+        <span><i id="phase">ВОЛНА</i><b id="wave">1</b></span
+        ><span><i id="killsLabel">СБИТО</i><b id="kills">0</b></span>
       </div>
-      <div id="health"><b>+</b> <strong id="hp">100</strong><i></i></div>
+      <div id="health">
+        <b>+</b> <strong id="hp">100</strong><small id="armor"></small><i></i>
+      </div>
       <div id="defeat" hidden>
         <strong>Перезапуск</strong><span id="result"></span>
       </div>
@@ -41,6 +82,10 @@
     <div id="loadout">
       <small id="finish"></small><b id="name"></b><strong id="ammo"></strong
       ><time id="timer">00:00</time>
+    </div>
+    <div id="slots" aria-label="Быстрый выбор">
+      <button data-slot="1"></button><button data-slot="2"></button>
+      <button data-slot="3"></button><button data-slot="4"></button>
     </div>
     <div id="touch" hidden>
       <div id="stick"><i></i></div>
@@ -57,7 +102,9 @@
         ><button data-act="inventory">Ножи</button>
       </div>
       <button data-act="shop">Магазин</button>
-      <button data-act="use" hidden>Точка</button>
+      <button data-act="use" hidden>Действие</button>
+      <button data-act="drop">Бросить</button>
+      <button data-act="bomb" hidden>Бомба ↓</button>
       <button id="pauseTouch" aria-label="Пауза">II</button>
     </div>
     <div id="cover">
@@ -71,6 +118,7 @@
         <section id="home">
           <small id="mode">ВЫЖИВАНИЕ</small>
           <h1>DUST<br /><em>ARENA</em></h1>
+          <div id="maps" aria-label="Карта"></div>
           <div id="modes" aria-label="Режим игры">
             <button data-mode="waves">Волны</button>
             <button data-mode="race">Гонка</button>
@@ -87,6 +135,7 @@
             <b id="wallet"></b>
           </div>
           <div id="weapons"></div>
+          <div id="extras"></div>
           <p id="storeNote"></p>
         </section>
         <section id="inventory" hidden>

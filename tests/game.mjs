@@ -245,31 +245,161 @@ test("Race advances once per elimination and ends on the knife stage", () => {
   assert.equal(events.filter((e) => e === "advance").length, firearms.length);
   assert(events.includes("win"));
 });
-test("Bomb drops, can be picked up and armed, then must be defended", () => {
-  const { game, player, shoot, events } = fixture();
-  game.setMode("bomb");
-  game.update(0.01, true);
-  const o = game.objective;
-  assert(o.carrier);
-  shoot();
+import { maps, buildMap } from "../src/arenas.js";
+import { extras, grenades, pistol } from "../src/catalog.js";
+
+test("Bomb teams, drop, interrupted plant, explosion, side switch and kit", () => {
+  const { game: g, player: p, events } = fixture();
+  g.setMode("bomb");
+  g.update(0.01, true);
+  const o = g.objective;
+  assert.equal(o.carrier, p);
+  assert.equal(g.bots.filter((b) => b.ally && b.root.visible).length, 3);
+  assert.equal(g.alive, 4);
+  assert(!g.gear.buy(extras.at(-1)));
+  assert(o.drop(p));
   assert.equal(o.stage, "drop");
-  player.p.copy(o.core.position).setY(0);
-  game.update(0.01, true);
-  assert.equal(o.stage, "carry");
-  player.p.copy(o.sites[0].position);
-  o.update(1, game, true);
-  o.update(0.01, game, false);
+  o.update(0.52, g, true);
+  assert.equal(o.carrier, p);
+  p.p.copy(o.sites[0].position);
+  o.update(1, g, true);
+  o.update(0.01, g, false);
   assert.equal(o.progress, 0);
-  o.update(1.55, game, true);
+  p.speed = 5;
+  o.update(2, g, true);
+  assert.equal(o.progress, 0);
+  p.speed = 0;
+  o.update(1.51, g, true);
   assert.equal(o.stage, "defend");
-  game.clear();
-  o.update(16.1, game, false);
-  assert(events.includes("win"));
-  game.reset();
-  o.stage = "defend";
-  o.site = o.sites[0];
-  game.bots[0].root.visible = true;
-  game.bots[0].p.copy(o.core.position);
-  o.update(4.1, game, false);
+  o.update(24.1, g, false);
+  assert(events.includes("core") && events.includes("win"));
+  assert.deepEqual(g.score, [1, 0]);
+  g.update(3.1, true);
+  g.update(0.01, true);
+  assert.equal(o.attackSide, false);
+  assert.equal(g.round, 2);
+  assert.equal(o.carrier, g.bots[0]);
+  assert(g.gear.buy(extras.at(-1)));
+  const bot = o.carrier;
+  bot.p.copy(o.destination.position);
+  o.update(1.6, g, false);
+  assert.equal(o.stage, "defend");
+  p.p.copy(o.core.position).setY(0);
+  o.update(1, g, true);
+  o.update(0.1, g, false);
+  assert.equal(o.disarm, 0);
+  o.update(1.81, g, true);
+  assert.deepEqual(g.score, [2, 0]);
+  g.update(3.1, true);
+  g.update(0.01, true);
+  assert.equal(o.attackSide, true);
+  g.finish(true, "");
+  assert(g.matchOver);
+  g.update(5.1, true);
+  assert.equal(g.round, 1);
+  assert.deepEqual(g.score, [0, 0]);
+});
+test("A defending robot can disable the core even after all attackers die", () => {
+  const { game: g, player: p, events } = fixture();
+  g.setMode("bomb");
+  g.update(0.01, true);
+  const o = g.objective;
+  p.p.copy(o.sites[0].position);
+  o.update(1.6, g, true);
+  g.hurt(120);
+  for (const b of g.bots.filter((b) => b.ally)) g.damageBot(b, 100);
+  assert(events.includes("spectate"));
+  assert(!g.dead);
+  g.bots[0].p.copy(o.site.position);
+  o.update(0.1, g, false);
+  o.update(3.7, g, false);
   assert(events.includes("defeat"));
 });
+test("Shop window, armor, swapping and picking up partial magazines", () => {
+  const { game: g, shoot } = fixture(),
+    gear = g.gear,
+    ak = firearms[1],
+    m4 = firearms[3];
+  assert(gear.buy(ak));
+  assert(!gear.buy(ak));
+  assert.equal(g.cash, 2000 - ak.price);
+  g.equip(ak);
+  assert(shoot());
+  assert.equal(g.ammo, 29);
+  assert(gear.discard(ak));
+  assert(!gear.slots[1]);
+  assert(!gear.discard(ak));
+  g.equip(pistol);
+  assert.equal(g.ammo, 7);
+  assert(gear.buy(m4));
+  g.equip(m4);
+  assert.equal(gear.pickup(), ak);
+  g.equip(ak);
+  assert.equal(g.ammo, 29);
+  assert.equal(gear.nearby().d, m4);
+  assert(gear.buy(extras[3]));
+  g.hurt(14);
+  assert(g.hp > 86 && gear.armor < 50);
+  gear.buyRemaining = 0;
+  g.cash = 6000;
+  assert(!gear.buy(m4));
+  assert(!gear.buy(grenades[0]));
+  g.setMode("race");
+  assert(!gear.buy(ak));
+  assert(!gear.discard(pistol));
+});
+test("Grenades are finite, smoke blocks sight, cover stops pulses and EMP expires", () => {
+  const { game: g, eye } = fixture([
+    { x: 2, y: 1.5, z: 17, w: 0.6, h: 3, d: 5 },
+  ]);
+  const gear = g.gear,
+    b = g.bots[0],
+    c = g.bots[1];
+  c.p.set(3.5, 0, 17);
+  gear.blast(new Vector3(0, 1, 17), "emp");
+  assert(b.stun > 0);
+  assert.equal(c.stun, 0);
+  gear.blast(new Vector3(0, 1, 17), "burst");
+  assert(!b.root.visible);
+  assert.equal(c.hp, 100);
+  const target = new Vector3(0, 1.7, 7);
+  assert(g.canSee(eye, target));
+  assert(gear.buy(grenades[1]));
+  assert(gear.launch(grenades[1], eye, new Vector3(0, 0, -1)));
+  for (let i = 0; i < 60; i++) gear.update(0.025);
+  assert.equal(gear.flying.length, 0);
+  assert(!g.canSee(eye, target));
+  assert(!gear.launch(grenades[1], eye, new Vector3(0, 0, -1)));
+  gear.update(8.1);
+  assert(g.canSee(eye, target));
+  gear.blast(c.p, "emp");
+  g.update(3.1, true);
+  assert.equal(c.stun, 0);
+});
+for (const key of ["quay", "frost"]) {
+  test(
+    key +
+      " has accessible spawns and bots can retrieve and plant without teleporting",
+    () => {
+      const { solids } = buildMap(key);
+      const p = new Player(solids),
+        g = new Combat(new Scene(), p, () => {}, maps[key]);
+      g.setMode("bomb");
+      g.update(0.01, true);
+      const o = g.objective;
+      assert.equal(g.bots.filter((b) => b.root.visible).length, 7);
+      for (const site of o.sites) {
+        assert(g.open(site.position.x, site.position.z));
+        assert(g.nav.field(site.position)[g.nav.closest(p.p)] > 0);
+      }
+      o.drop(p);
+      for (const b of g.bots) if (!b.ally) b.stun = 40;
+      for (let i = 0; i < 350 && o.stage !== "defend"; i++) {
+        const prev = g.bots.map((b) => b.p.clone());
+        g.update(0.06, false);
+        g.bots.forEach((b, j) => assert(b.p.distanceTo(prev[j]) < 0.35));
+      }
+      assert.equal(o.stage, "defend");
+    },
+  );
+}
