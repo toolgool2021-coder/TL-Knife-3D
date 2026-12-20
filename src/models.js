@@ -557,3 +557,50 @@ export function weapon(parent, d) {
   }
   return { prop, body, pivot, arms };
 }
+
+// Only join fixed siblings with the exact same material. Slides, pins and
+// magazines stay in their respective local coordinate systems.
+export function batchRigid(root) {
+  const buckets = new Map();
+  for (const child of root.children) {
+    if (child.isGroup) {
+      batchRigid(child);
+      continue;
+    }
+    if (
+      !child.isMesh ||
+      child.children.length ||
+      Array.isArray(child.material) ||
+      child.material.map
+    )
+      continue;
+    if (!buckets.has(child.material)) buckets.set(child.material, []);
+    buckets.get(child.material).push(child);
+  }
+  for (const [material, nodes] of buckets) {
+    if (nodes.length < 2) continue;
+    const positions = [],
+      normals = [],
+      v = new T.Vector3(),
+      normal = new T.Matrix3();
+    for (const child of nodes) {
+      const { index, attributes } = child.geometry;
+      child.updateMatrix();
+      normal.getNormalMatrix(child.matrix);
+      for (let i = 0; i < (index || attributes.position).count; i++) {
+        const j = index ? index.getX(i) : i;
+        v.fromBufferAttribute(attributes.position, j).applyMatrix4(
+          child.matrix,
+        );
+        positions.push(v.x, v.y, v.z);
+        v.fromBufferAttribute(attributes.normal, j).applyNormalMatrix(normal);
+        normals.push(v.x, v.y, v.z);
+      }
+      child.removeFromParent();
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
+    mesh(root, geo, material);
+  }
+}

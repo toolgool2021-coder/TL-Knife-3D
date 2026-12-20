@@ -73,7 +73,14 @@ export class Navigation {
     const dest = this.closest(target),
       n = this.size;
     if (this.fields.has(dest)) return this.fields.get(dest);
-    const cost = new Int32Array(n * n).fill(-1),
+    // Recycle the oldest field once the cache reaches its limit.
+    let buffer;
+    if (this.fields.size >= 16) {
+      const oldest = this.fields.keys().next().value;
+      buffer = this.fields.get(oldest);
+      this.fields.delete(oldest);
+    }
+    const cost = (buffer ?? new Int32Array(n * n)).fill(-1),
       q = this.queue;
     let l = 0,
       h = 0;
@@ -96,12 +103,34 @@ export class Navigation {
       visit(i - n, d);
       visit(i + n, d);
     }
-    if (this.fields.size >= 16)
-      this.fields.delete(this.fields.keys().next().value);
     this.fields.set(dest, cost);
     return cost;
   }
+  // A short, clear lateral step should not flood the entire map.
+  // Check both side cells on a diagonal to preserve corner clearance.
+  direct(p, target) {
+    const dx = target.x - p.x,
+      dz = target.z - p.z;
+    const length = Math.max(Math.abs(dx), Math.abs(dz));
+    if (length > 14) return false;
+    const steps = Math.ceil(length / (cell * 0.45));
+    let prev = this.index(p);
+    if (!this.free[prev]) return false;
+    for (let j = 1; j <= steps; j++) {
+      const next = this.index({
+        x: p.x + (dx * j) / steps,
+        z: p.z + (dz * j) / steps,
+      });
+      if (!this.free[next]) return false;
+      const side = (next % this.size) - (prev % this.size);
+      if (side && (!this.free[prev + side] || !this.free[next - side]))
+        return false;
+      prev = next;
+    }
+    return true;
+  }
   next(p, target) {
+    if (this.direct(p, target)) return target;
     const field = this.field(target),
       n = this.size;
     let i = this.closest(p);

@@ -138,17 +138,37 @@ export class Animator {
       path + " " + back,
       tempo * 2 + 0.04,
     );
-    this.clips.Slash = clip("Slash", "point cross low", 0.36);
+    this.clips.Slash = clip("Slash", path, tempo * 0.227);
     for (const clip of Object.values(this.clips))
       if (clip.name.startsWith("Trick"))
         clip.lift = clip.tracks[1].createInterpolant();
+    this.strokes = 0;
     this.idles = this.time = this.count = this.tricks = 0;
     this.play("Equip");
   }
   get equipping() {
     return this.action.getClip().name === "Equip" && this.action.isRunning();
   }
+  ready() {
+    if (this.recovery) return false;
+    if (
+      !this.action.isRunning() ||
+      this.action.getClip().name.startsWith("Idle")
+    )
+      return true;
+    if (/^(Trick|Inspect)/.test(this.action.getClip().name)) {
+      // Freeze the gesture at the current sample and close the fingers
+      // along the shortest angular path. Never rewind a multi-turn clip.
+      this.recovery = 0.123;
+      this.action.paused = true;
+      this.held = {};
+      for (const k of [...channels, "bank", "travel"])
+        this.held[k] = this.node[k];
+    }
+    return false;
+  }
   play(name) {
+    if (this.recovery) return false;
     if (
       this.action?.isRunning() &&
       !this.action.getClip().name.startsWith("Idle")
@@ -159,7 +179,10 @@ export class Animator {
       if (this.tricks % 3 === 2) name = "Trick Alternate";
       if (this.tricks % 3 === 0) name = "Trick Combo";
     }
-    if (name === "Slash") this.sound.play("slash");
+    if (name === "Slash") {
+      this.strokes++;
+      this.sound.play("slash");
+    }
     if (name === "Inspect") {
       this.count++;
       if (this.count % 5 === 0) name = "Inspect Rare";
@@ -177,6 +200,20 @@ export class Animator {
     return true;
   }
   update(dt, idle, enabled) {
+    if (this.recovery) {
+      this.recovery = Math.max(0, this.recovery - dt);
+      const weight = T.MathUtils.smoothstep(this.recovery, 0, 0.123);
+      for (const k in this.held) this.node[k] = this.held[k] * weight;
+      this.node.spin =
+        Math.atan2(Math.sin(this.held.spin), Math.cos(this.held.spin)) * weight;
+      this.node.recoverWeight = weight;
+      if (!this.recovery) {
+        this.action.stop();
+        this.held = null;
+      }
+      return this.node;
+    }
+    this.node.recoverWeight = 1;
     const prev = this.action.time;
     this.node.travel = this.node.bank = 0;
     this.mixer.update(dt);
@@ -187,7 +224,7 @@ export class Animator {
       const smooth = T.MathUtils.smoothstep;
       const { height, travel, bank } = this.flight;
       const loop = height === 0;
-      const fan = this.type === "butterfly";
+
       const second = name === "Trick Alternate";
       const combo = name === "Trick Combo",
         phase = combo ? (t < 0.5 ? t * 2 : t * 2 - 1) : t;
@@ -213,11 +250,7 @@ export class Animator {
           0.077 * catchDip +
           this.action.getClip().lift.evaluate(this.action.time)[0];
       p.open = reach * (loop ? 0.4 : 0.8);
-      if (fan) {
-        p.hinge =
-          0.94 * (smooth(phase, 0.03, 0.2) - smooth(phase, 0.23, 0.41)) +
-          0.65 * (smooth(phase, 0.5, 0.68) - smooth(phase, 0.68, 0.81));
-      } else if (["flip", "navaja", "stiletto"].includes(this.type)) {
+      if (["flip", "navaja", "stiletto"].includes(this.type)) {
         p.hinge = smooth(phase, 0.07, 0.24) - smooth(phase, 0.55, 0.75);
       }
       const cycles = combo ? 2 : 1;

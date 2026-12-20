@@ -430,3 +430,42 @@
     max-width: calc((100vw - 12px) / var(--slotScale, 1));
   }
 }
+
+#timeMode {
+  position: fixed;
+  left: 3vw;
+  bottom: calc(4vh + 113px);
+  z-index: 2;
+  font: 700 12px monospace;
+  color: var(--glow);
+  letter-spacing: 0.09em;
+  background: #0a172ae0;
+  border-left: 2px solid var(--glow);
+  padding: 6px 10px;
+  pointer-events: none;
+}
+.menu #timeMode {
+  display: none;
+}
+@media (pointer: coarse) {
+  #timeMode {
+    display: none;
+  }
+  #touch [data-act="slow"] {
+    top: var(--north);
+    right: calc(var(--east) + clamp(56px, 17vh, 100px) + 9px);
+    width: 70px;
+    height: 36px;
+    color: #bafaff;
+  }
+  #touch [data-act="slow"][aria-pressed="true"] {
+    color: #071626;
+    background: var(--glow);
+    box-shadow: 0 0 12px #8df7ff77;
+  }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  #touch [data-act="slow"] {
+    right: calc(var(--east) + 68px);
+  }
+}

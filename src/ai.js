@@ -31,6 +31,11 @@ export function startBot(b, p, ally, time) {
     anchor: null,
     flank: null,
     nextPeek: 0,
+    reportUntil: 0,
+    reportSite: null,
+    searchPost: null,
+    approach: new T.Vector3(),
+    scan: null,
     coverUntil: 0,
     shelter: null,
   });
@@ -74,7 +79,20 @@ function perceive(b, g) {
       if (other.root.visible && other.ally !== b.ally) check(other, false);
   if (best) {
     if (b.focus !== best) b.attack = Math.max(b.attack, 0.44);
-    b.seen = best.p.clone();
+    (b.seen ??= new T.Vector3()).copy(best.p);
+    if (g.mode === "bomb" && best === g.objective.carrier) {
+      // Only a confirmed sighting near a site can trigger a rotation.
+      const [a, c] = g.objective.sites;
+      const site =
+        distance(a.position, b.seen) < distance(c.position, b.seen) ? a : c;
+      if (distance(site.position, b.seen) < 16) {
+        for (const mate of g.bots) {
+          if (!mate.root.visible || mate.ally !== b.ally) continue;
+          mate.reportSite = site;
+          mate.reportUntil = g.time + 5.2;
+        }
+      }
+    }
     b.searchUntil = g.time + 3;
     // Pass the last confirmed location, never a live track through walls.
     for (const mate of g.bots) {
@@ -86,7 +104,7 @@ function perceive(b, g) {
         distance(mate.p, b.p) > 24
       )
         continue;
-      mate.seen = b.seen.clone();
+      (mate.seen ??= new T.Vector3()).copy(b.seen);
       mate.searchUntil = g.time + 2.6;
       mate.alertUntil = g.time + 1.2;
     }
@@ -167,7 +185,7 @@ function duty(b, g) {
       : atk
         ? o.destination.position
         : o.sites[i % 2].position;
-  const role = planted
+  let role = planted
     ? atk
       ? "hold"
       : "retake"
@@ -180,15 +198,36 @@ function duty(b, g) {
           ? "escort"
           : "advance"
         : "guard";
+  // Keep a sentry at the other site. Only the second member of its
+  // pair is free to rotate to a reported attack.
+  if (
+    role === "guard" &&
+    i >= 2 &&
+    b.reportUntil > g.time &&
+    point !== b.reportSite.position
+  ) {
+    point = b.reportSite.position;
+    role = "reinforce";
+  }
   b.mode = role;
   if (role === "escort" && o.carrier) {
     point = o.carrier.p;
-    if (distance(b.p, point) < 6 && distance(b.p, point) > 3) return b.p;
+    if (distance(b.p, point) < 6 && distance(b.p, point) > 3) {
+      b.scan = o.destination.position;
+      return b.p;
+    }
   }
   const key =
     role + ":" + Math.round(point.x / 3) + ":" + Math.round(point.z / 3);
   if (!b.anchor || b.anchorKey !== key) {
-    const angle = atk ? [-1.22, 2.6, 1.1, 0][i] : [2.3, -2.3, -1.1, 1.1][i];
+    const angle =
+      role === "reinforce"
+        ? i === 2
+          ? 0
+          : Math.PI
+        : atk
+          ? [-1.22, 2.6, 1.1, 0][i]
+          : [2.3, -2.3, -1.1, 1.1][i];
     b.anchor = post(
       b,
       g,
@@ -198,11 +237,16 @@ function duty(b, g) {
     );
     b.anchorKey = key;
   }
-  if (
-    (role === "hold" || role === "guard" || role === "deny") &&
-    distance(b.p, b.anchor) < 1.45
-  ) {
-    b.scan = point;
+  if (role !== "escort" && distance(b.p, b.anchor) < 1.45) {
+    // Watch entrances instead of turning our back to incoming players.
+    const [x, z] = atk ? g.map.defense : g.map.base;
+    const look = b.approach.set(x + (i % 2 ? 5 : -5), 0, z);
+    b.scan =
+      b.seen && g.time < b.searchUntil
+        ? b.seen
+        : (role === "hold" || role === "deny") && i < 2
+          ? point
+          : look;
     return b.p;
   }
   return b.anchor;
@@ -260,7 +304,13 @@ function plan(b, g) {
   }
   if (hunting && (!bomb || distance(job, b.seen) < 7)) {
     b.mode = "search";
-    return b.seen;
+    b.scan = b.seen;
+    if (slot === 0 || bomb) return distance(b.p, b.seen) < 1.5 ? b.p : b.seen;
+    if (!b.searchPost || distance(b.searchOrigin, b.seen) > 3.5) {
+      b.searchOrigin = b.seen.clone();
+      b.searchPost = post(b, g, b.seen, slot * 1.91, 4 + slot);
+    }
+    return b.searchPost;
   }
   if (bomb) return job;
   // Split a wave between side routes, then investigate the last approach.
@@ -292,8 +342,8 @@ export function think(b, g, dt) {
   if (b.think <= 0) {
     perceive(b, g);
     const goal = plan(b, g);
-    b.goal = goal.clone();
-    b.path = g.nav.next(b.p, goal).clone();
+    (b.goal ??= new T.Vector3()).copy(goal);
+    (b.path ??= new T.Vector3()).copy(g.nav.next(b.p, goal));
     if (distance(b.p, b.lastSpot) < 0.065 && distance(b.p, goal) > 1.3)
       b.stuck += 0.18;
     else b.stuck = 0;
@@ -303,7 +353,7 @@ export function think(b, g, dt) {
       b.detour = post(b, g, b.p, b.id * 2.4 + g.time, 2.85);
       b.reroute = g.time + 0.74;
     }
-    if (b.reroute > g.time) b.path = g.nav.next(b.p, b.detour).clone();
+    if (b.reroute > g.time) b.path.copy(g.nav.next(b.p, b.detour));
     b.think = 0.14 + 0.019 * (b.id % 4);
   }
   if (b.focus && (b.focus === g.player ? g.hp <= 0 : !b.focus.root.visible))
@@ -312,7 +362,9 @@ export function think(b, g, dt) {
   if (!target) return;
   const yaw =
     Math.atan2(target.x - b.p.x, target.z - b.p.z) +
-    (b.scan && !b.focus?.p ? Math.sin(g.time * 0.78 + b.id) * 1.12 : 0);
+    (b.scan && !b.focus
+      ? Math.sin(g.time * 0.78 + b.id) * (b.scan === b.seen ? 0.28 : 0.94)
+      : 0);
   const diff = yaw - b.rig.rotation.y;
   b.rig.rotation.y +=
     Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-dt * 10));

@@ -131,7 +131,11 @@ function sleeve(wrist, side) {
       }
     }
     sections.push({ d, points });
-    if (i) geo.addGroup((i - 1) * n * 6, n * 6, m);
+    if (i) {
+      const previous = geo.groups.at(-1);
+      if (previous?.materialIndex === m) previous.count += n * 6;
+      else geo.addGroup((i - 1) * n * 6, n * 6, m);
+    }
   }
   const positions = new T.BufferAttribute(
     new Float32Array((uv.length / 2) * 3),
@@ -146,7 +150,9 @@ function sleeve(wrist, side) {
     dir = new T.Vector3(),
     center = new T.Vector3(),
     v = new T.Vector3(),
-    q = new T.Quaternion();
+    identity = new T.Quaternion(),
+    q = new T.Quaternion(),
+    bend = new T.Quaternion();
   return () => {
     const mount = wrist.parent;
     dir.set(
@@ -154,21 +160,27 @@ function sleeve(wrist, side) {
       -0.94 - mount.position.y,
       -0.38 - mount.position.z,
     );
-    const reach = Math.max(0.86, dir.length() + 0.18);
+    // The sleeve must leave the cuff along the palm axis. Let the elbow
+    // travel during a flourish rather than folding the wrist into a corner.
+    const reach = Math.max(1.02, dir.length() + 0.18);
     dir.normalize().applyQuaternion(q.copy(mount.quaternion).invert());
     dir.x *= side;
+    const angle = axis.angleTo(dir);
+    if (angle > 0.78)
+      dir.applyQuaternion(
+        q.setFromUnitVectors(dir, axis).slerp(identity, 0.78 / angle),
+      );
     q.setFromUnitVectors(axis, dir);
-    const bend = q.clone();
+    bend.copy(q);
     let index = 0;
     for (const { d, points } of sections) {
-      const blend = T.MathUtils.smoothstep(d, 0, 0.16);
+      const blend = T.MathUtils.smoothstep(d, 0, 0.26);
       q.identity().slerp(bend, blend);
+      const along = d === 0.86 ? reach : d,
+        straight = 0.113 * (1 - Math.exp(-d / 0.113));
       center
-        .set(0.016, -0.096 - Math.min(0.034, d * 0.53), 0.015)
-        .addScaledVector(
-          dir,
-          (d === 0.86 ? reach : d) - Math.min(0.034, d * 0.53),
-        );
+        .set(0.016, -0.096 - straight, 0.015)
+        .addScaledVector(dir, along - straight);
       for (const point of points) {
         v.copy(point).applyQuaternion(q).add(center);
         positions.setXYZ(index++, v.x, v.y, v.z);
@@ -251,7 +263,7 @@ export function hand(scene, side) {
   }
   const curls = fingerCurls(false),
     grip = fingerCurls(true);
-  function pose(open, supporting = false, pistol = false) {
+  function pose(open, supporting = false, pistol = false, pinch = 0) {
     bend();
     const rotations = pistol ? grip : curls;
     for (const [i, chain] of rotations.entries())
@@ -262,7 +274,8 @@ export function hand(scene, side) {
             local,
             1 -
               T.MathUtils.clamp(
-                open + (supporting ? [0.17, 0.06, -0.04, -0.13, 0.39][i] : 0),
+                open * (pinch && [0, 4].includes(i) ? 1 - pinch * 0.84 : 1) +
+                  (supporting ? [0.17, 0.06, -0.04, -0.13, 0.39][i] : 0),
                 0,
                 1,
               ) *

@@ -4,6 +4,30 @@ import * as T from "./vendor/three.js";
 // attenuate the ribbon so a resting weapon leaves no luminous smudge.
 export class Ribbon {
   constructor(scene) {
+    // A single fading reflection that travels down the presented edge.
+    const n = 64,
+      data = new Uint8Array(n * n * 4);
+    for (let i = 0; i < n * n; i++) {
+      const x = Math.abs((((i % n) + 0.5) / n) * 2 - 1),
+        y = Math.abs(((Math.floor(i / n) + 0.5) / n) * 2 - 1);
+      const glow = Math.exp(-8 * Math.hypot(x, y));
+      const spikes = Math.exp(-45 * Math.min(x, y)) * (1 - Math.max(x, y)) ** 2;
+      data.set([255, 255, 255, 255 * Math.min(1, glow + spikes)], i * 4);
+    }
+    const map = new T.DataTexture(data, n, n);
+    map.magFilter = T.LinearFilter;
+    map.needsUpdate = true;
+    this.star = new T.Sprite(
+      new T.SpriteMaterial({
+        map,
+        depthWrite: false,
+        depthTest: false,
+        blending: T.AdditiveBlending,
+        toneMapped: false,
+      }),
+    );
+    this.star.visible = false;
+    scene.add(this.star);
     this.samples = [];
     this.geo = new T.BufferGeometry();
     this.points = new T.BufferAttribute(new Float32Array(24 * 6), 3);
@@ -45,6 +69,18 @@ export class Ribbon {
     this.flakes.count = 0;
     this.point = new T.Object3D();
     scene.add(this.flakes);
+  }
+  glint(object, t, start, end, x, y) {
+    if (t <= start || t >= end) return;
+    const u = (t - start) / (end - start),
+      a = Math.sin(Math.PI * u);
+    this.star.visible = true;
+    object.localToWorld(
+      this.star.position.set(x * (0.34 + 0.64 * u), y * u, 0),
+    );
+    this.star.material.opacity = a;
+    this.star.material.rotation = 0.58 * u;
+    this.star.scale.set(0.36 * a, 0.23 * a, 1);
   }
   tint(color) {
     this.hue = new T.Color(color).lerp(new T.Color(0xffffff), 0.12);

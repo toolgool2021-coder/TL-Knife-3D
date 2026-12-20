@@ -4,10 +4,10 @@ import { Deagle } from "./deagle.js";
 import { Trail } from "./trail.js";
 import { Ribbon } from "./ribbon.js";
 import { hand } from "./hands.js";
-import { alignHand } from "./handling.js";
+import { poseKnives } from "./knife-pose.js";
 import { RelayView } from "./relay.js";
 import { itemModel } from "./equipment.js";
-import { weapon } from "./models.js";
+import { weapon, batchRigid } from "./models.js";
 import { Animator, Locomotion } from "./motion.js";
 function reflections(renderer) {
   const c = document.createElement("canvas");
@@ -72,23 +72,27 @@ export class View {
     this.pending = d;
   }
   swap(d) {
+    this.fan = 0;
     this.ribbon.samples.length = 0;
     this.offhandTrail.update(this.clock, null);
     this.anim?.dispose();
-    if (this.model) this.model.prop.visible = false;
-    if (this.twin) this.twin.prop.visible = false;
+    this.model?.prop.removeFromParent();
+    this.twin?.prop.removeFromParent();
     this.data = d;
     this.ribbon.tint(d.color);
     if (d.capacity) {
       const id = d.type === "deagle" && this.solar ? "solar" : d.type;
-      if (!this.cache.has(id))
+      if (!this.cache.has(id)) {
         this.cache.set(
           id,
           d.type === "deagle"
             ? new Deagle(this.scene, this.solar)
             : new Longarm(this.scene, d),
         );
+        batchRigid(this.cache.get(id).prop);
+      }
       this.gun = this.cache.get(id);
+      if (!this.gun.prop.parent) this.scene.add(this.gun.prop);
       this.model = this.gun;
       this.gun.reset();
       this.gun.prop.visible = true;
@@ -104,6 +108,7 @@ export class View {
         this.cache.set(d.type, { prop });
       }
       this.model = this.cache.get(d.type);
+      if (!this.model.prop.parent) this.right.socket.add(this.model.prop);
       this.model.prop.visible = true;
       this.anim = new Animator("classic");
       return;
@@ -111,9 +116,11 @@ export class View {
     if (!this.cache.has(d.type))
       this.cache.set(d.type, weapon(this.right.socket, d));
     this.model = this.cache.get(d.type);
+    if (!this.model.prop.parent) this.right.socket.add(this.model.prop);
     this.model.prop.visible = true;
     if (d.type === "pair") {
       this.twin ??= weapon(this.left.socket, d);
+      if (!this.twin.prop.parent) this.left.socket.add(this.twin.prop);
       this.twin.prop.visible = true;
     }
     this.anim = new Animator(d.type, { play: (cue) => this.onCue?.(cue) });
@@ -129,26 +136,40 @@ export class View {
       vY,
       crouch,
       sprint,
+      inputTime = dt,
       dx,
       dy,
       motion,
       fov,
       aspect,
+      scoped = false,
       preview = false,
       objectiveAction = null,
     },
   ) {
+    this.ribbon.star.visible = false;
     this.clock += dt;
     this.phase += dt * speed * 1.15;
 
     const smooth = 1 - Math.exp(-dt * 10),
-      smoothFast = 1 - Math.exp(-dt * 18);
+      smoothFast = 1 - Math.exp(-inputTime * 18);
     if (this.pending === this.data) this.pending = null;
     this.offset +=
       ((this.pending ? 1 : 0) - this.offset) * (1 - Math.exp(-dt * 22));
     if (this.pending && this.offset > 0.92) {
       this.swap(this.pending);
       this.pending = null;
+    }
+    // A scope replaces the first-person layer. Do not skin two hidden
+    // hands, but do finish the action clock so the next shot stays ready.
+    if (scoped && !this.anim && !this.pending) {
+      this.lastGround = ground;
+      if (this.gun.action === "Fire") {
+        this.gun.t += dt;
+        if (this.gun.t >= this.data.interval) this.gun.action = "";
+      }
+      this.ribbon.update(dt, null, 0);
+      return;
     }
     if (ground && !this.lastGround) this.dipV -= 1.45;
     this.lastGround = ground;
@@ -166,14 +187,6 @@ export class View {
     const loc = this.locomotion.update(dt, ground, vY, crouch, sprint, speed);
     const p = this.anim?.update(dt, speed < 0.3, motion),
       paired = this.data.type === "pair";
-    const clip = this.anim?.action.getClip();
-    const phase = clip ? this.anim.action.time / clip.duration : 0;
-    const flourish =
-      clip?.name.startsWith("Trick") || clip?.name === "Inspect Rare";
-    const stage = flourish
-      ? T.MathUtils.smoothstep(phase, 0, 0.19) *
-        (1 - T.MathUtils.smoothstep(phase, 0.77, 1))
-      : 0;
     const breathing = motion ? Math.sin(this.clock * 1.65) * 0.009 : 0;
     const camAspect = Math.max(0.7, aspect);
     this.camera.aspect = aspect;
@@ -219,6 +232,15 @@ export class View {
           if (prev < at && t >= at) this.onCue?.(cue);
         }
       }
+      if (motion && action === "Inspect")
+        this.ribbon.glint(
+          prop,
+          t,
+          pistol ? 0.21 : 0.67,
+          pistol ? 0.615 : 1.66,
+          this.gun.tip || 0.63,
+          0.36,
+        );
       const spinning =
         (action === "Trick" &&
           (pistol ? t > 0.28 && t < 1.04 : t > 0.54 && t < 1.92)) ||
@@ -231,150 +253,43 @@ export class View {
       );
       return;
     }
+    if (!this.data.grenade) {
+      poseKnives(this, p, {
+        z,
+        loc,
+        breathing,
+        vY,
+        crouch,
+        preview,
+        motion,
+        dt,
+      });
+      return;
+    }
     for (const [h, sign] of [
       [this.right, 1],
       [this.left, -1],
     ]) {
-      const main = sign === 1,
-        k = main ? 0.72 : paired ? 0.67 : 0.12,
-        shift = main ? p.inward : paired ? p.inward * 0.76 : p.support * 0.095;
       h.mount.position.set(
-        sign * ((main ? 0.423 : 0.488) - shift * 0.62) +
-          this.swayX +
-          Math.sin(this.phase) * this.bob * 0.019,
-        (main ? -0.423 : paired ? -0.426 : -0.51) +
-          p.lift * k +
-          breathing +
-          Math.cos(this.phase * 2) * this.bob * 0.014 +
-          loc.drop +
+        sign * (0.42 - p.inward * 0.52) + this.swayX,
+        -0.44 +
+          p.lift * 0.68 +
+          this.swayY +
           this.dip +
-          this.swayY -
-          this.offset * 0.55 +
-          (crouch ? 0.025 : 0),
-        z + (main ? -0.07 : -0.12),
+          loc.drop -
+          this.offset * 0.61,
+        z - 0.14,
       );
       h.mount.rotation.set(
-        -0.27 +
-          (main || paired ? 0 : -0.52) +
-          loc.pitch +
-          p.tilt * k +
-          T.MathUtils.clamp(vY * 0.014, -0.14, 0.12),
-        sign * (main ? -1.05 : 0.55) + p.turn * k * sign * 0.65,
-        sign * (-0.35 + p.roll * k * 0.7 - loc.bank - this.lean * 0.2) +
-          (main ? 0 : p.support * 0.26),
+        -0.94 + p.tilt * 0.4,
+        -sign * 0.54,
+        sign * (p.roll * 0.51 - 0.26),
       );
-      if (main || paired) {
-        const spinPose = Math.max(
-          stage,
-          T.MathUtils.smoothstep(p.open, 0.12, 0.66),
-          p.hinge * 0.83,
-        );
-        h.mount.position.x -= sign * p.travel;
-        h.mount.rotation.y += (sign * -0.34 - h.mount.rotation.y) * spinPose;
-        h.mount.position.z -= spinPose * 0.498;
-        h.mount.position.x -= sign * 0.046 * spinPose;
-        h.mount.position.y += spinPose * 0.137;
-        h.mount.rotateX(-0.39 + 0.38 * spinPose);
-      } else h.mount.rotateX(-0.13);
-      if (main && this.data.type === "m9") {
-        // Leave space for the pommel above the lower-right HUD.
-        h.mount.position.x -= 0.055;
-        h.mount.position.z -= 0.102;
-      }
-      if (preview && main) {
-        h.mount.position.x += 0.18;
-        h.mount.position.y += 0.16;
-        h.mount.rotation.y = -0.39;
-      }
-
-      if (!preview) {
-        const unwind = Math.max(stage, p.open, p.hinge);
-        alignHand(
-          h.mount,
-          -sign,
-          main || paired ? 0.71 : 0.39,
-          Math.max(0, 1 - unwind),
-        );
-      }
-      h.pose(
-        main
-          ? Math.max(0, Math.min(0.8, p.open * 0.65))
-          : paired
-            ? p.open * 0.55
-            : 0.61 + p.support * 0.08,
-        !main && !paired,
-      );
+      h.pose(sign === 1 ? p.open * 0.7 : 0.52, sign < 0);
     }
-    if (this.data.grenade) {
-      this.model.prop.rotation.z = p.spin;
-      this.model.prop.position.set(0.055, p.toss, -0.01);
-      this.ribbon.update(dt, null, 0, 0);
-      return;
-    }
-    const spin = p.spin,
-      model = this.model,
-      t = this.data.type;
-    const anchor =
-      t === "ring" || t === "talon"
-        ? [-0.27, 0.115]
-        : t === "skeleton"
-          ? [-0.16, 0]
-          : [0, 0];
-    model.prop.rotation.set(0, p.bank, spin, "YZX");
-    const ringGrip = t === "ring" || t === "talon",
-      skeleton = t === "skeleton";
-    const seatX = ringGrip ? 0.15 : skeleton ? 0.04 : 0,
-      seatY = ringGrip ? -0.08 : 0;
-    model.prop.position.set(anchor[0] + seatX, anchor[1] + seatY, 0);
-    // Convert lift from camera coordinates, independent of wrist roll.
-    if (p.toss > 0) {
-      const offset = new T.Vector3(
-        -0.24 * p.toss,
-        1.27 * p.toss,
-        -1.07 * p.toss,
-      ).applyQuaternion(this.right.mount.quaternion.clone().invert());
-      offset.x *= -1;
-      model.prop.position.add(offset);
-    }
-    model.body.position.set(-anchor[0], -anchor[1], 0);
-    if (t === "butterfly") {
-      const fold = p.hinge * 2.85;
-      model.arms[0].rotation.z = fold;
-      model.body.rotation.z = -fold;
-      // Rotate the blade and loose handle about the held handle's pin.
-      const x = model.pivot.position.x,
-        y = model.arms[0].position.y;
-      model.body.position.set(
-        x - x * Math.cos(fold) - y * Math.sin(fold),
-        y + x * Math.sin(fold) - y * Math.cos(fold),
-        0,
-      );
-      model.arms[1].rotation.z = -p.hinge * 2.81 + 0.34 * Math.sin(spin);
-    }
-    if (["navaja", "flip", "stiletto"].includes(t))
-      model.pivot.rotation.z = p.hinge * 2.9;
-    const slash =
-      this.anim.action.getClip().name === "Slash" &&
-      this.anim.action.isRunning();
-    // Center the moving silhouette at the edges of a spin. Split the
-    // correction between reach and height to avoid locking a tip to the edge.
-    if (!slash && this.offset < 0.01 && !preview) this.frameBlade();
-    this.ribbon.update(
-      dt,
-      motion && (slash || p.open > 0.31) ? model.pivot : null,
-      this.data.stations.at(-1)[0],
-      this.data.stations.at(-1)[1],
-    );
-    if (paired) {
-      this.twin.prop.rotation.y = -p.support * 0.48 - p.bank;
-      this.twin.prop.position.y = p.toss * 0.72;
-      this.twin.prop.rotation.z = p.roll * 0.45 - spin;
-      this.offhandTrail.update(
-        this.clock,
-        motion && (slash || stage > 0.23) ? this.twin.pivot : null,
-        [this.data.stations.at(-1)[0], 0, 0],
-      );
-    }
+    this.model.prop.rotation.z = p.spin;
+    this.model.prop.position.set(0.055, p.toss, -0.01);
+    this.ribbon.update(dt, null, 0, 0);
   }
   frameBlade() {
     const [length, height] = this.data.stations.at(-1);

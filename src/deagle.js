@@ -278,7 +278,7 @@ export class Deagle {
   update(dt, right, left, { x, y, z, bank, pitch, display, clock }) {
     this.t +=
       dt *
-      (this.action === "Trick" ? 0.91 : this.action === "Inspect" ? 0.81 : 1);
+      (this.action === "Trick" ? 1.04 : this.action === "Inspect" ? 0.96 : 1);
     const t = this.t;
     const inspect = this.action === "Inspect",
       trick = this.action === "Trick",
@@ -299,9 +299,9 @@ export class Deagle {
     const arc = 4 * u * (1 - u),
       flick = trick ? pulse(t, 0.02, 0.154, 0.154, 0.315) : 0;
     const catchDip = trick ? pulse(t, 0.98, 1.12, 1.12, 1.39) : 0;
-    const kick = shot
-      ? Math.sin(Math.min(1, t / 0.32) * Math.PI) * Math.exp(-9 * t) * 2.9
-      : 0;
+    const settle = shot ? pulse(t, 0.071, 0.147, 0.159, 0.309) : 0;
+    const kick = shot ? pulse(t, 0, 0.052, 0.054, 0.216) - 0.18 * settle : 0;
+    const check = inspect ? pulse(t, 1.21, 1.476, 1.53, 1.87) : 0;
     const twirl = inspect ? ease(t, 0.63, 1.36) : 0;
     const spin = turn * (this.direction * (flourish ? 1 : 2) * u - twirl);
     let open = trick
@@ -324,9 +324,12 @@ export class Deagle {
           bank -
             0.022 +
             present * 0.39 +
+            0.43 * check -
+            0.091 * settle +
             swap * 0.47 +
             0.16 * show +
-            0.09 * motion.twist,
+            0.32 * motion.twist -
+            0.21 * motion.rack,
         ),
       )
       .multiply(
@@ -337,7 +340,8 @@ export class Deagle {
             swap * 0.23 +
             0.09 * motion.seat -
             0.078 * motion.dip +
-            present * 0.09 -
+            present * 0.09 +
+            0.22 * check -
             flick * 0.15 -
             catchDip * 0.13,
         ),
@@ -353,7 +357,9 @@ export class Deagle {
         0.103 * Math.sin(twirl * Math.PI) +
         0.222 * swap +
         0.022 * motion.seat +
-        0.027 * kick,
+        0.027 * kick +
+        0.051 * motion.seat -
+        0.046 * settle,
       z -
         0.158 +
         0.115 * kick -
@@ -395,6 +401,7 @@ export class Deagle {
       .multiply(
         new T.Quaternion().setFromAxisAngle(X, arc * 0.57 * this.direction),
       );
+    if (flourish) this.prop.rotateY(turn * ease(u, 0, 1));
     this.pivot
       .set(0.14, inspect ? 0.122 : 0.198, 0)
       .multiplyScalar(this.prop.scale.x);
@@ -403,7 +410,6 @@ export class Deagle {
       .applyQuaternion(this.base)
       .add(this.grip)
       .sub(this.pivot.applyQuaternion(this.prop.quaternion));
-    if (flourish) this.prop.rotateY(turn * ease(u, 0, 1));
     this.prop.position.y += (flourish ? 0.52 : 0.39) * arc;
     this.prop.position.z -= 0.5 * arc;
     this.prop.position.x -= 0.09 * arc;

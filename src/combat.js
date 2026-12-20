@@ -1,5 +1,6 @@
+import { reloadCues } from "./handling.js";
 import { Box3, Ray, Vector3, Matrix4 } from "./vendor/three.js";
-import { drone, bolt, Sparks } from "./drones.js";
+import { drone, squad, bolt, Sparks } from "./drones.js";
 
 import { maps } from "./arenas.js";
 import { Navigation } from "./navigation.js";
@@ -41,8 +42,9 @@ export class Combat {
     );
     this.ray = new Ray();
     this.bots = Array.from({ length: 7 }, (_, id) =>
-      Object.assign(drone(scene), { id }),
+      Object.assign(drone(), { id }),
     );
+    this.drawBots = squad(scene, this.bots);
     this.bolts = Array.from({ length: 20 }, () => bolt(scene));
     this.fx = new Sparks(scene);
     this.time = 0;
@@ -334,12 +336,7 @@ export class Combat {
     if (this.reload) {
       const before = this.reload;
       this.reload = Math.max(0, this.reload - dt);
-      for (const [at, cue] of [
-        [0.18, "magOut"],
-        [0.49, "toss"],
-        [0.72, "magIn"],
-        [0.826, "rack"],
-      ]) {
+      for (const [at, cue] of reloadCues[this.weapon.type]) {
         const marker = this.weapon.reloadTime * (1 - at);
         if (before > marker && this.reload <= marker) this.emit(cue);
       }

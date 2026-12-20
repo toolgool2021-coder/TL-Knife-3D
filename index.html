@@ -76,6 +76,7 @@
         <strong>Перезапуск</strong><span id="result"></span>
       </div>
     </div>
+    <div id="timeMode" hidden></div>
     <div id="velocity">
       <small id="chain"></small><strong id="speed">000</strong> u/s
       <small id="state"></small>
@@ -135,6 +136,13 @@
           >Трюк</button
         ><button data-act="inventory">Ножи</button>
       </div>
+      <button
+        data-act="slow"
+        aria-pressed="false"
+        aria-label="Замедление времени"
+      >
+        ◷ ×0.35
+      </button>
       <button data-act="shop">Магазин</button>
       <button data-act="use" hidden>Действие</button>
       <button data-act="drop">Бросить</button>

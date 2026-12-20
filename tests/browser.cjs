@@ -85,6 +85,16 @@ const { mkdirSync } = require("node:fs");
       await page.waitForFunction(
         () => document.querySelector("#ammo").textContent === "7 / 7",
       );
+      const toggleSlow = () =>
+        touch ? page.tap('[data-act="slow"]') : page.keyboard.press("z");
+      await toggleSlow();
+      const indicator = touch
+        ? '[data-act="slow"][aria-pressed="true"]'
+        : "#timeMode";
+      await page.waitForSelector(indicator, { state: "visible" });
+      assert.match(await page.locator(indicator).innerText(), /×0[.]35/);
+      await toggleSlow();
+      await page.waitForSelector(indicator, { state: "hidden" });
       assert(await page.locator('[data-act="aim"]').isDisabled());
       if (!touch) {
         await page.mouse.down({ button: "right" });

@@ -190,3 +190,29 @@ test("Each blade has a distinct trick and inspection, including the return to re
     assert.equal(poses.size, 20);
   }
 });
+
+test("A confirmed sighting calls one extra defender and the report expires", () => {
+  const g = arena();
+  g.setMode("bomb");
+  g.update(0.01, true);
+  const [spotter, sentry, , support] = g.bots;
+  const a = g.objective.sites[0].position;
+  g.player.p.copy(a).setY(0);
+  spotter.p.copy(g.player.p);
+  spotter.p.z -= 2;
+  const canSee = g.canSee.bind(g);
+  g.canSee = (eye, point) =>
+    eye.distanceTo(spotter.p) < 3 && point.distanceTo(g.player.p) < 2;
+  g.update(0.32, true);
+  assert.equal(spotter.focus, g.player);
+  assert.equal(sentry.mode, "guard");
+  assert.equal(support.mode, "reinforce");
+  const sighting = spotter.seen.clone();
+  g.canSee = () => false;
+  g.player.p.z += 8;
+  g.update(0.32, true);
+  assert(spotter.seen.equals(sighting));
+  g.update(5.3, true);
+  assert.equal(support.mode, "guard");
+  g.canSee = canSee;
+});

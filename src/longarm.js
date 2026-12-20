@@ -1,3 +1,4 @@
+import { firearmPose } from "./gun-pose.js";
 import * as T from "./vendor/three.js";
 import { group, mesh, mat, plate } from "./models.js";
 import { alignHand, reloadPose } from "./handling.js";
@@ -7,7 +8,11 @@ const envelope = (t, a, b, c, d) => smooth(t, a, b) * (1 - smooth(t, c, d));
 const X = new T.Vector3(1, 0, 0),
   Z = new T.Vector3(0, 0, 1);
 const rightGrip = new T.Quaternion().setFromAxisAngle(Z, -Math.PI / 2);
-const cradle = new T.Quaternion().setFromAxisAngle(X, Math.PI / 2);
+const cradle = new T.Quaternion()
+  .setFromEuler(new T.Euler(-0.84, 0, -1.13))
+  .multiply(
+    new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI),
+  );
 const metal = mat("#333e55", 0.27, 0.72),
   black = mat("#151926", 0.53, 0.49),
   rubber = mat("#20202a", 0.84),
@@ -381,6 +386,9 @@ export class Longarm {
     Object.assign(this, build(scene, data));
     this.data = data;
     this.prop.scale.setScalar(0.86);
+    this.palmPos = new T.Vector3();
+    this.palmRot = new T.Quaternion();
+    this.free = 0;
     this.reset();
   }
   reset() {
@@ -393,6 +401,9 @@ export class Longarm {
       this.action = "Recover";
       this.fromPos = this.prop.position.clone();
       this.fromRot = this.prop.quaternion.clone();
+      this.fromPalmPos = this.palmPos.clone();
+      this.fromPalmRot = this.palmRot.clone();
+      this.fromFree = this.free;
       this.t = 0;
     }
     return this.action !== "Recover";
@@ -415,20 +426,27 @@ export class Longarm {
     const turn = trick ? envelope(t, 0, 0.62, 1.96, 2.78) : 0;
     const spin = trick ? smooth(t, 0.51, 2.04) : 0;
     const show = display ? 1 : inspect ? envelope(t, 0, 0.74, 2.56, 3.46) : 0;
-    const motion = reloadPose(reload ? t / d.reloadTime : 0);
+    const motion = reloadPose(reload ? t / d.reloadTime : 0, d.type);
     const tilt = motion.lift,
       mag = motion.travel;
     const toss = trick && this.reverse < 0;
-    const free = toss ? envelope(t, 0.49, 0.78, 1.62, 1.98) : 0;
+    let free = toss ? envelope(t, 0.49, 0.78, 1.62, 1.98) : 0;
     const flip = toss ? smooth(t, 0.56, 1.85) : 0;
     const arc = 4 * flip * (1 - flip);
     const look = inspect ? envelope(t, 0.45, 1.2, 1.38, 2.45) : 0;
     const flourish = trick ? Math.sin(spin * 2 * Math.PI) : 0;
     const catchDip = toss ? envelope(t, 1.7, 1.94, 1.98, 2.34) : 0;
-    const snap = fire
-      ? Math.sin(Math.min(1, t / 0.21) * Math.PI) * Math.exp(-13 * t) * 2.45
-      : 0;
+    const pose = firearmPose(
+      d.type,
+      this.action,
+      t,
+      d.interval,
+      flip,
+      flourish,
+      motion,
+    );
     const roll =
+      pose.bank +
       show *
         (display
           ? 0.12 * Math.sin(clock * 1.7)
@@ -443,6 +461,7 @@ export class Longarm {
       new T.Euler(
         pitch * 0.33,
         1.762 +
+          pose.sweep +
           show * (display ? 0.62 : style.yaw) +
           turn * (0.61 + style.axis * 0.24) +
           tilt * (0.39 + 0.33 * style.rock) +
@@ -456,7 +475,7 @@ export class Longarm {
       new T.Quaternion().setFromAxisAngle(
         Z,
         0.027 +
-          0.081 * snap +
+          pose.rise +
           0.174 * tilt +
           0.073 * motion.seat -
           0.049 * motion.dip +
@@ -483,16 +502,21 @@ export class Longarm {
         0.07 * look -
         0.046 * motion.dip +
         0.038 * motion.seat +
-        0.023 * snap,
-      z - 0.312 - show * 0.142 + 0.105 * look - turn * 0.41 + 0.091 * snap,
+        pose.lift,
+      z - 0.312 - show * 0.142 + 0.105 * look - turn * 0.41 + pose.back,
     );
     if (display) pos.set(display * 0.349, y - 0.27, z - 0.225);
-    if (this.action === "Recover") {
-      const ease = 1 - smooth(t, 0, 0.16);
-      q.slerp(this.fromRot, ease);
-      pos.lerp(this.fromPos, ease);
-      if (!ease) this.action = "";
-    }
+    // Recover the wrists separately from the airborne model so they
+    // never inherit the rotation or displacement of the spinning prop.
+    const recovery = this.action === "Recover" ? 1 - smooth(t, 0, 0.133) : 0;
+    if (recovery) {
+      q.slerp(this.fromPalmRot, recovery);
+      pos.lerp(this.fromPalmPos, recovery);
+      free = this.fromFree * recovery;
+    } else if (this.action === "Recover") this.action = "";
+    this.palmPos.copy(pos);
+    this.palmRot.copy(q);
+    this.free = free;
     // Take both hands off the prop during the aerial roll.
     const palmQ = q.clone();
     right.mount.quaternion.copy(q).multiply(rightGrip);
@@ -504,20 +528,30 @@ export class Longarm {
       drum = d.type === "pulse",
       belt = d.type === "atlas";
     const magOffset = top ? 0.62 : drum ? -0.54 : belt ? -0.85 : -0.78;
-    const drift = (0.11 - 0.38 * smooth(t / d.reloadTime, 0.4, 0.56)) * mag;
+    const drift = (0.11 - 0.38 * motion.change) * mag;
     this.mag.position.set(
       style.pull * mag,
-      magOffset * mag + 0.017 * motion.seat,
+      magOffset * mag + (top ? -0.017 : 0.017) * motion.seat,
       drift,
     );
-    this.mag.rotation.z = mag * style.rock;
+    this.mag.rotation.set(
+      (drum ? 0.83 : belt ? -0.45 : top ? 0.41 : 0) * motion.twist,
+      (top ? -0.55 : d.type === "lynx" ? 0.32 : 0) * mag,
+      motion.twist * style.rock,
+    );
+    if (d.type === "ak") this.mag.position.x += 0.16 * motion.twist;
+    if (top) this.mag.position.z += 0.21 * mag;
+
     this.bolt.position.x =
-      -snap * (d.type === "nova" ? 0.17 : 0.064) -
-      motion.rack * (d.type === "nova" ? 0.25 : 0.13);
+      pose.slide - motion.rack * (d.type === "nova" ? 0.25 : 0.13);
     this.flash.visible = fire && t < 0.05;
     left.mount.visible = true;
     const reach = motion.reach;
-    const grip = new T.Vector3(this.hand, 0.245, 0);
+    const grip = new T.Vector3(
+      this.hand + pose.support + (d.type === "nova" ? this.bolt.position.x : 0),
+      d.type === "nova" ? 0.185 : 0.237,
+      -0.01,
+    );
     const hold = new T.Vector3(
       top ? 0.25 : drum ? 0.55 : 0.414,
       top ? 0.44 : drum ? 0.115 : belt ? -0.037 : -0.093,
@@ -543,16 +577,24 @@ export class Longarm {
     alignHand(left.mount, 1, 0.68, 0.68 * (1 - show));
     left.pose(0.14 + 0.41 * Math.sin(reach * Math.PI) + 0.66 * free);
     if (toss) {
-      const pivot = new T.Vector3(0.34, 0.27, 0).multiplyScalar(scale);
+      const pivot = new T.Vector3(0.196, 0.208, 0).multiplyScalar(scale);
       const center = pivot.clone().applyQuaternion(q);
-      this.prop.rotateY(style.axis * arc);
-      this.prop.rotateX(Math.PI * 2 * flip);
+      this.prop.rotateY(pose.turn);
+      this.prop.rotateZ(pose.tilt);
+      this.prop.rotateX(pose.spin);
       pos.add(center).sub(pivot.applyQuaternion(q));
       pos.y += arc * style.arc;
-      pos.z -= arc * 0.38;
+      pos.z -= arc * (top ? 0.225 : 0.353);
       pos.x += arc * (style.axis * 0.245 - 0.08);
     }
-    if (t >= (trick ? 2.78 : inspect ? 3.46 : reload ? d.reloadTime : 0.21))
+    if (recovery) {
+      q.slerp(this.fromRot, recovery);
+      pos.lerp(this.fromPos, recovery);
+      return;
+    }
+    if (
+      t >= (trick ? 2.78 : inspect ? 3.46 : reload ? d.reloadTime : d.interval)
+    )
       this.action = "";
   }
 }

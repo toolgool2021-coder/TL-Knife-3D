@@ -61,6 +61,7 @@ function startGame(renderer) {
   let game, player, patrols, practice, solids, level;
   function loadMap() {
     const key = settings.map;
+    if (level && cache.get(key)?.level === level) return;
     if (level) scene.remove(level);
     if (!cache.has(key)) {
       const { root, solids } = buildMap(key),
@@ -130,11 +131,16 @@ function startGame(renderer) {
       if (event === "fire") {
         recoil.impulse(game.weapon, player, scoped, settings.recoil);
         shake = Math.max(shake, game.weapon.type === "atlas" ? 0.024 : 0.009);
-        if (scoped && settings.shake)
+        if (scoped && settings.shake) {
+          $("lens")
+            .getAnimations()
+            .forEach((a) => a.cancel());
           $("lens").animate([{ scale: 1.035 }, { scale: 1 }], {
             duration: 145,
           });
-        $("dot").animate([{ scale: 1.8 }, { scale: 1 }], { duration: 255 });
+        }
+        if (!scoped)
+          $("dot").animate([{ scale: 1.8 }, { scale: 1 }], { duration: 255 });
       }
     }
     if (["kill", "critical", "hit"].includes(event)) {
@@ -229,7 +235,21 @@ function startGame(renderer) {
     look,
   );
   fullscreenButton();
+  let slow = false,
+    redraw = true;
+  const timeButton = document.querySelector("[data-act=slow]");
+  function displayTimeMode() {
+    const speed = "×" + (settings.slowRate / 100).toFixed(2);
+    timeButton.textContent = "◷ " + speed;
+    timeButton.setAttribute("aria-pressed", String(slow));
+    $("timeMode").hidden = !slow;
+    $("timeMode").textContent = "ЗАМЕДЛЕНИЕ " + speed;
+  }
+  let displayKey = "",
+    shadowKey = "";
   function configure() {
+    displayTimeMode();
+    redraw = true;
     game.setEnabled(settings.mode !== "practice");
     if (!settings.recoil) recoil.clear();
     game.roundSeconds = settings.minutes * 60;
@@ -248,13 +268,16 @@ function startGame(renderer) {
     practice.visible = settings.mode === "practice" && settings.patrols;
     $("score").hidden = !game.enabled && !practice.visible;
     const quality = settings.quality;
-    renderer.setPixelRatio(
-      Math.min(
+    const key = [quality, innerWidth, innerHeight, devicePixelRatio].join("/");
+    if (displayKey !== key) {
+      displayKey = key;
+      const dpr = Math.min(
         devicePixelRatio,
-        quality === "high" ? 1.75 : quality === "medium" ? 1.25 : 1,
-      ),
-    );
-    renderer.setSize(innerWidth, innerHeight);
+        quality === "high" ? 1.6 : quality === "medium" ? 1.18 : 1,
+      );
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(innerWidth, innerHeight);
+    }
     renderer.shadowMap.enabled = quality !== "low";
     renderer.shadowMap.type = T.PCFSoftShadowMap;
     const size = quality === "high" ? 2048 : 1024;
@@ -264,7 +287,10 @@ function startGame(renderer) {
       sun.shadow.mapSize.set(size, size);
     }
     renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
+    if (shadowKey !== settings.map + quality) {
+      shadowKey = settings.map + quality;
+      renderer.shadowMap.needsUpdate = true;
+    }
     camera.aspect = innerWidth / innerHeight;
     camera.fov = settings.fov;
     camera.updateProjectionMatrix();
@@ -349,6 +375,7 @@ function startGame(renderer) {
     touch.stop("shoot");
   }
   function changeMode() {
+    slow = false;
     loadMap();
     $("knifeHeading").textContent =
       settings.mode === "race"
@@ -394,6 +421,7 @@ function startGame(renderer) {
     }
     if (settings.audio) enableAudio();
     if (!started) view.offset = 0.67;
+    last = performance.now();
     active = started = true;
     $("play").firstChild.textContent = "Продолжить ";
 
@@ -408,6 +436,11 @@ function startGame(renderer) {
   function trigger(action) {
     if (action === "pause" || action === "inventory" || action === "shop") {
       pause(action === "pause" ? "home" : action);
+      return;
+    }
+    if (action === "slow") {
+      slow = !slow;
+      displayTimeMode();
       return;
     }
     if (game.dead || !game.hp) return;
@@ -733,13 +766,19 @@ function startGame(renderer) {
   function loop(now) {
     requestAnimationFrame(loop);
     const real = Math.max(0, (now - last) / 1000),
-      dt = Math.min(0.25, real);
+      dt =
+        Math.min(0.25, real) * (active && slow ? settings.slowRate / 100 : 1);
     last = now;
+    // Leave the last frame in the framebuffer while the pause menu is
+    // stationary. A pending selection/resize still gets a fresh preview.
+    if (!active && started && !view.pending && view.offset < 0.002 && !redraw)
+      return;
+    redraw = false;
     const running =
       sprint ||
       (mobile && settings.autoSprint && Math.hypot(touch.x, touch.y) > 0.91);
     if (active && !game.dead && game.hp) {
-      clock += real;
+      clock += dt;
       acc += dt;
       const input = {
         forward: Number(down("forward")) - Number(down("back")) - touch.y,
@@ -790,6 +829,8 @@ function startGame(renderer) {
       }
     }
     const rush = settings.motion ? Math.max(0, speed - 8) * 0.51 : 0;
+    if (active && down("aim") && current().sight && !view.pending)
+      view.gun?.ready();
     const aiming =
       active &&
       !game.dead &&
@@ -800,27 +841,32 @@ function startGame(renderer) {
       !view.pending &&
       down("aim") &&
       (!view.gun?.action || view.gun.action === "Fire");
-    zoom = T.MathUtils.damp(zoom, aiming ? game.weapon.zoom : 1, 18, dt);
-    scoped = !!aiming;
-    if (scoped) {
+    // Mouse response and FOV follow a single real-time zoom curve.
+    zoom = T.MathUtils.damp(
+      zoom,
+      aiming ? game.weapon.zoom : 1,
+      32,
+      Math.min(real, 0.1),
+    );
+    if (aiming && !scoped) {
       $("scope").classList.toggle("optic", game.weapon.sight === "optic");
       show("magnification", "×" + game.weapon.zoom);
     }
-    $("scope").hidden = !scoped;
-    camera.fov = T.MathUtils.damp(
-      camera.fov,
-      (settings.fov + rush) / zoom,
-      16,
-      dt,
-    );
+    if (scoped !== !!aiming) {
+      scoped = !!aiming;
+      $("scope").hidden = !scoped;
+    }
+    camera.fov = (settings.fov + rush) / zoom;
     camera.updateProjectionMatrix();
     const pose = {
+      scoped,
       objectiveAction: active && !game.dead ? game.objective.action : null,
       speed: active ? speed : 0,
       ground: player.ground,
       vY: player.v.y,
       crouch: down("duck"),
       sprint: running,
+      inputTime: real,
       dx: deltaX,
       dy: deltaY,
       motion: settings.motion,
@@ -857,11 +903,8 @@ function startGame(renderer) {
           if (current().grenade) {
             launch(current());
           } else {
-            const busy =
-              !gun() &&
-              view.anim?.action.isRunning() &&
-              !view.anim.action.getClip().name.startsWith("Idle");
-            if (!busy && (!gun() || view.gun.ready())) {
+            const ready = (gun() ? view.gun : view.anim).ready();
+            if (ready) {
               if (
                 game.attack(
                   gun(),
@@ -878,7 +921,9 @@ function startGame(renderer) {
               )
                 view.update(0, pose);
               attackQueued = false;
-            } else attackQueued = !busy;
+            } else
+              attackQueued =
+                gun() || !!view.anim.recovery || view.anim.equipping;
           }
         } else if (down("trick")) gesture("Trick");
       }
@@ -886,6 +931,7 @@ function startGame(renderer) {
     }
     deltaX = deltaY = 0;
     renderer.clear();
+    game.drawBots(camera);
     renderer.render(scene, camera);
     if (!scoped && !watching) view.render(renderer);
     frames++;

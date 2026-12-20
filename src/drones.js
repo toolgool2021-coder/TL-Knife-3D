@@ -16,43 +16,109 @@ const shadowPaint = new T.MeshBasicMaterial({
   opacity: 0.34,
   depthWrite: false,
 });
-const parts = new Map();
+// Each joint is a transform, with one shared bevelled shape for every plate.
+const hull = new T.ExtrudeGeometry(
+  new T.Shape(
+    [
+      [-0.32, -0.48],
+      [0.32, -0.48],
+      [0.48, -0.32],
+      [0.48, 0.32],
+      [0.32, 0.48],
+      [-0.32, 0.48],
+      [-0.48, 0.32],
+      [-0.48, -0.32],
+    ].map(([x, y]) => new T.Vector2(x, y)),
+  ),
+  {
+    depth: 0.96,
+    bevelEnabled: true,
+    bevelSize: 0.02,
+    bevelThickness: 0.02,
+    bevelSegments: 1,
+  },
+).translate(0, 0, -0.48);
 function armor(parent, m, x, y, z, w, h, d) {
-  const k = [w, h, d].join();
-  if (!parts.has(k)) {
-    const a = w * 0.5,
-      b = h * 0.5,
-      c = Math.min(a, b) * 0.41;
-    const outline = [
-      [-a + c, -b],
-      [a - c, -b],
-      [a, -b + c],
-      [a, b - c],
-      [a - c, b],
-      [-a + c, b],
-      [-a, b - c],
-      [-a, -b + c],
-    ];
-    const geo = new T.ExtrudeGeometry(
-      new T.Shape(outline.map(([x, y]) => new T.Vector2(x, y))),
-      {
-        depth: d,
-        bevelEnabled: true,
-        bevelThickness: 0.018,
-        bevelSize: 0.018,
-        bevelSegments: 1,
-      },
-    );
-    parts.set(k, geo.translate(0, 0, -d / 2));
-  }
-  const o = mesh(parent, parts.get(k), m);
+  const o = mesh(parent, hull, m);
+  o.scale.set(w + 0.027, h + 0.027, d + 0.03);
   o.position.set(x, y, z);
   return o;
 }
+
+// Keep the skeleton out of the main scene. Submit only visible instances,
+// once per rendered frame regardless of the number of simulation steps.
+export function squad(scene, actors) {
+  const projection = new T.Matrix4(),
+    frustum = new T.Frustum(),
+    sphere = new T.Sphere(new T.Vector3(), 1.85);
+  const batches = [];
+  function batch(geometry, material, n) {
+    const o = new T.InstancedMesh(geometry, material, actors.length * n);
+    o.frustumCulled = false;
+    o.count = 0;
+    o.visible = false;
+    o.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    batches.push(o);
+    scene.add(o);
+    return o;
+  }
+  const plates = batch(hull, mat(0xffffff, 0.42, 0.36), 32),
+    lamps = batch(hull, new T.MeshBasicMaterial(), 12),
+    glows = batch(ball, new T.MeshBasicMaterial(), 1),
+    shadows = batch(shadowGeometry, shadowPaint, 1),
+    signs = batch(unit, new T.MeshBasicMaterial(), 3);
+  const parts = actors.map((b) => {
+    const entries = [];
+    b.root.traverse((o) => {
+      if (!o.isMesh) return;
+      const dest =
+        o.geometry === hull
+          ? o.material.isMeshBasicMaterial
+            ? lamps
+            : plates
+          : o.geometry === ball
+            ? glows
+            : o.geometry === unit
+              ? signs
+              : shadows;
+      entries.push({ o, dest });
+    });
+    return entries;
+  });
+  return (camera) => {
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(
+      projection.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    for (const m of batches) m.count = 0;
+    for (const actor of actors) {
+      if (!actor.root.visible) continue;
+      sphere.center.copy(actor.p);
+      sphere.center.y += 1;
+      if (!frustum.intersectsSphere(sphere)) continue;
+      actor.root.updateMatrixWorld(true);
+      for (const { o, dest } of parts[actor.id]) {
+        if (!o.visible || !o.parent.visible) continue;
+        dest.setMatrixAt(dest.count, o.matrixWorld);
+        if (dest !== shadows) dest.setColorAt(dest.count, o.material.color);
+        dest.count++;
+      }
+    }
+    for (const m of batches) {
+      m.visible = m.count > 0;
+      if (!m.visible) continue;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+  };
+}
 const friendly = mat("#189eec", 0.34, 0.3),
   friendlyLight = new T.MeshBasicMaterial({ color: 0x5cffff });
-export function drone(scene) {
-  const root = group(scene),
+export function drone() {
+  const root = new T.Group(),
     rig = group(root),
     body = group(rig),
     arms = [],

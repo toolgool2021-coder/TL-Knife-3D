@@ -106,6 +106,10 @@ export function sound(event, weapon) {
     case "toss":
       air();
       break;
+    case "hinge":
+      voice(2100, 870, 0.023, 0.06);
+      voice(1410, 690, 0.021, 0.044, 0.032);
+      break;
     case "catch":
       click();
       break;
