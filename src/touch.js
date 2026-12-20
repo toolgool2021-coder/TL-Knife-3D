@@ -86,10 +86,17 @@ export function setupTouch(canvas, active, held, trigger, look) {
     if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 7)
       taps.delete(e.pointerId);
     if (e.pointerId === lookId) {
-      const factor = 1.92 / clamp(Math.min(innerWidth, innerHeight), 320, 580);
-      look(e.clientX - lastX, e.clientY - lastY, factor);
-      lastX = e.clientX;
-      lastY = e.clientY;
+      const x = e.clientX, y = e.clientY;
+      // A captured pointer can jump when a finger briefly leaves the screen,
+      // another control changes, or the browser resumes coalesced events.
+      // Ignore that discontinuity rather than teleporting the camera.
+      const dx = x - lastX, dy = y - lastY;
+      lastX = x;
+      lastY = y;
+      if (Math.hypot(dx, dy) <= 80) {
+        const factor = 1.92 / clamp(Math.min(innerWidth, innerHeight), 320, 580);
+        look(dx, dy, factor);
+      }
     }
     if (e.pointerId !== moveId) return;
     const x = e.clientX - baseX,
